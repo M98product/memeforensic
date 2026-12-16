@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=19">
-<link rel="stylesheet" href="css/site.css?v=19">
+<link rel="stylesheet" href="css/base.css?v=20">
+<link rel="stylesheet" href="css/site.css?v=20">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -153,7 +153,7 @@
     <section id="traque">
       <h2><span class="n">+</span>Ce que la traque vérifie</h2>
       <ul class="dl">
-        <li><strong>Chaîne de financement jusqu'au bout</strong> : qui a financé le créateur, puis ce wallet, et ainsi de suite, jusqu'à un exchange, une adresse qui finance plus de 15 wallets (service), l'absence de financement plus ancien, ou la limite de profondeur (6 niveaux en Standard, 12 en Approfondie). La raison de l'arrêt est affichée.</li>
+        <li><strong>Chaîne de financement jusqu'au bout</strong> : qui a financé le créateur, puis ce wallet, et ainsi de suite, jusqu'à un exchange, une adresse qui finance plus de 50 wallets (le plus souvent un service), l'absence de financement plus ancien, ou la limite de profondeur (6 niveaux en Standard, 12 en Approfondie). La raison de l'arrêt est affichée.</li>
         <li><strong>Achats au lancement</strong> : pour les premiers acheteurs du token, le délai après la création et le premier financement de chacun. Un acheteur financé par le créateur ou ses wallets est signalé ; acheter vite ne suffit pas, les bots le font aussi.</li>
         <li><strong>Destinations communes</strong> : adresses qui reçoivent des SOL de plusieurs wallets suivis (0,2 SOL ou plus par transaction).</li>
         <li><strong>Devenir des autres tokens</strong> : liquidité et capitalisation actuelles selon Jupiter (données estimées). Un token absent de Jupiter est indiqué « inconnu », pas « mort ».</li>
@@ -174,7 +174,7 @@
           <tr><td>Premier financement de l'un par l'autre</td><td>88 %</td></tr>
           <tr><td>Transferts de SOL répétés (3 ou plus) ou dans les deux sens</td><td>75 %</td></tr>
           <tr><td>Transfert de SOL simple (0,2 SOL ou plus par transaction)</td><td>65 %</td></tr>
-          <tr><td>Source qui finance plus de 15 wallets</td><td>poids divisé par 2</td></tr>
+          <tr><td>Source qui finance plus de 50 wallets</td><td>poids divisé par 2</td></tr>
         </tbody>
       </table></div>
       <p>Les maillons d'une chaîne se multiplient : deux wallets financés par la même source donnent 88 % × 88 % = 77 %. À partir de 80 % le lien est dit « très probable », de 60 % « probable », de 40 % « possible ». Ces poids sont des règles fixes choisies pour ordonner les indices : ce n'est pas une probabilité mesurée sur des cas vérifiés, et un lien financier ne prouve pas que deux wallets appartiennent à la même personne. Chaque maillon cite sa transaction.</p>
@@ -308,7 +308,7 @@ npm test                 # tests du décodeur</code></pre>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=19" type="module"></script>
-<script src="js/docs.js?v=19" type="module"></script>
+<script src="js/common.js?v=20" type="module"></script>
+<script src="js/docs.js?v=20" type="module"></script>
 </body>
 </html>

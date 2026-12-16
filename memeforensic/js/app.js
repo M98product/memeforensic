@@ -482,7 +482,7 @@ async function cascade(main, run) {
     role(f.funder, lvl === 1 ? 'Financeur initial' : 'Chaîne de financement');
     if (!W(f.funder).analyzed) { alive(run); await analyzeWallet(f.funder, opts(`Financeur niveau ${lvl} ${short(f.funder)}`)); }
     const fanout = counterparties(f.funder).filter((c) => c.out / (new Set(c.sigs).size || 1) >= 0.2).length;
-    if (fanout > 15) { S.chainStop = { why: 'hub', at: f.funder, n: fanout, lvl }; break; }
+    if (fanout > 50) { S.chainStop = { why: 'hub', at: f.funder, n: fanout, lvl }; break; }
     cur = f.funder;
   }
   render();
@@ -844,7 +844,7 @@ function chainText() {
   const n = c.lvl || 0, lv = `${n} niveau${n > 1 ? 'x' : ''}`;
   if (c.why === 'exchange') return `La chaîne de financement remonte sur ${lv} jusqu'à <b>${esc(c.name)}</b> : les fonds viennent d'un exchange, la blockchain ne dit pas quel client les a retirés.`;
   if (c.why === 'label') return `La chaîne de financement remonte sur ${lv} jusqu'à ${esc(c.name)}.`;
-  if (c.why === 'hub') return `La chaîne de financement remonte sur ${lv} et s'arrête à ${addr(c.at)}, qui a financé ${c.n} wallets : probablement un service ou un compte d'échange, pas une adresse personnelle.`;
+  if (c.why === 'hub') return `La chaîne de financement remonte sur ${lv} et s'arrête à ${addr(c.at)}, qui a financé ${c.n} wallets dans les transactions lues : à cette échelle c'est le plus souvent un service ou un compte d'échange, la remontée s'arrête là.`;
   if (c.why === 'program') return `La chaîne de financement remonte sur ${lv} jusqu'à un programme (${addr(c.at)}).`;
   if (c.why === 'limit') return `La chaîne de financement a été remontée sur ${lv} et continue au-delà : limite de cette profondeur.`;
   if (c.why === 'none' && n) return `La chaîne de financement a été remontée jusqu'au bout : ${lv}, aucun financement plus ancien trouvé pour ${addr(c.at)}.`;
@@ -859,7 +859,7 @@ function brief() {
   if (S.mode === 'token' && S.creation && S.creation.time) L.push(`<b>${esc(nm((S.token && S.token.name) || 'Ce token', 30))}</b> a été créé le ${fDT(S.creation.time)} par ${addr(m)}${b && b.exact ? `, un wallet qui existe depuis le ${fDate(b.time)}` : ''}.`);
   if (f) L.push(`${S.mode === 'token' ? 'Le créateur' : 'Ce wallet'} a reçu ses premiers fonds de ${addr(f.funder)} : ${fundAmt(f)} le ${fDate(f.time)}.`);
   if (chainText()) L.push(chainText());
-  { const la = launch(); if (la && la.linked.length) L.push(`<b>${la.linked.length} des ${la.others.length} premiers acheteurs</b> ont été financés par le créateur ou ses wallets${la.linkedShare > 0 ? ` ; ils ont acheté <b>${pct1(la.linkedShare)}</b> de la supply au lancement` : ''}.`); }
+  { const la = launch(); if (la && la.linked.length) L.push(`<b>${la.linked.length} des ${la.others.length} premiers acheteurs</b> ${la.linked.length > 1 ? 'ont été financés' : 'a été financé'} par le créateur ou ses wallets${la.linkedShare > 0 ? ` (<b>${pct1(la.linkedShare)}</b> de la supply achetée au lancement)` : ''}.`); }
   if (S.fresh) L.push(`<b>${S.fresh.fresh} wallet${S.fresh.fresh > 1 ? 's' : ''} de moins de 7 jours</b> ${S.fresh.fresh > 1 ? 'sont reliés' : 'est relié'} au ${S.mode === 'token' ? 'créateur' : 'wallet'} par des transferts${S.fresh.old ? ` ; ${S.fresh.old} wallets liés plus anciens ne sont pas comptés` : ''}.`);
   const d = S.mode === 'token' ? devCluster() : null;
   if (d) L.push(`Le créateur et les wallets liés comptés détiennent <b>${pct1(d.total)}</b> de ce token${d.circ != null && d.pools > 0.05 ? ` (${pct1(d.circ)} hors pools)` : ''}.`);
@@ -1133,7 +1133,7 @@ function risks() {
     if (la.length === 1) R.push({ lvl: 'mid', text: `${la[0].fake.slice(0, 6)}…${la[0].fake.slice(-6)} imite ${la[0].real.slice(0, 6)}…${la[0].real.slice(-6)} (mêmes premiers caractères et même fin) et n'a envoyé que de la poussière : probable empoisonnement d'adresse. Ne copiez jamais une adresse depuis l'historique.` });
     else if (la.length > 1) R.push({ lvl: 'mid', text: `${la.length} adresses imitent de vraies contreparties (mêmes premiers caractères et même fin) et n'envoient que de la poussière : probable empoisonnement d'adresse. Ne copiez jamais une adresse depuis l'historique. Détail dans l'onglet Evidence.` }); }
   { const la = launch();
-    if (la && la.linked.length) R.push({ lvl: la.linked.length >= 2 ? 'high' : 'mid', text: `${la.linked.length} des ${la.others.length} premiers acheteurs ont été financés par le créateur ou ses wallets${la.linkedShare > 0 ? ` et ont acheté ${pct1(la.linkedShare)} de la supply au lancement` : ''}.` });
+    if (la && la.linked.length) R.push({ lvl: la.linked.length >= 2 ? 'high' : 'mid', text: `${la.linked.length} des ${la.others.length} premiers acheteurs ${la.linked.length > 1 ? 'ont été financés' : 'a été financé'} par le créateur ou ses wallets${la.linkedShare > 0 ? ` (${pct1(la.linkedShare)} de la supply achetée au lancement)` : ''}.` });
     if (la) for (const g of la.groups) if (g.funder !== mainWallet()) R.push({ lvl: 'mid', text: `${g.buyers.length} premiers acheteurs ont reçu leur premier financement de la même adresse (${short(g.funder)}).` });
     if (la && la.fast.length >= 3) R.push({ lvl: 'info', text: `${la.fast.length} wallets ont acheté dans les 3 secondes après la création : bots de sniping ou wallets préparés à l'avance.` });
     const cv = convergence(); if (cv.length) R.push({ lvl: 'mid', text: `${cv.length} adresse${cv.length > 1 ? 's reçoivent' : ' reçoit'} des SOL de plusieurs wallets suivis (destination commune) : voir Transferts.` });
@@ -1438,7 +1438,7 @@ function links_() {
     }
   }
   // a source that funds many wallets (service, desk, unlabelled exchange) links them only weakly
-  const hubs = new Set([...out.entries()].filter(([a, set]) => a !== main && set.size > 15).map(([a]) => a));
+  const hubs = new Set([...out.entries()].filter(([a, set]) => a !== main && set.size > 50).map(([a]) => a));
   const adj = new Map();
   for (const e of E) {
     if (!okNode(e.x) || !okNode(e.y)) continue;
@@ -1500,7 +1500,7 @@ function relatedTokens() {
   return `${filtersBar('tokens')}${pNote}${sectionHead('Related Tokens', intro, 'tokens')}
   <div class="lk-sum"><span><b>${count(80, 101)}</b> très probables</span><span><b>${count(60, 80)}</b> probables</span><span><b>${count(40, 60)}</b> possibles</span><span><b>${count(0, 40)}</b> faibles ou non établis</span>
     ${ageSel}<label class="small">Afficher à partir de <select id="relMin">${[[0, 'tous'], [40, '40 %'], [60, '60 %'], [80, '80 %']].map(([v, t]) => `<option value="${v}" ${v === min ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
-  <p class="muted small lk-note">Le lien repose uniquement sur des transactions remontées depuis ${L.main ? short(L.main) : 'l\'adresse analysée'}, jamais sur la détention ou le partage d'un token : premier financement 88 %, transferts de SOL répétés ou dans les deux sens 75 %, transfert de SOL simple 65 % ; les maillons d'une chaîne se multiplient, et une source qui finance plus de 15 wallets compte moitié moins. Par défaut seuls les liens de 60 % ou plus sont affichés. C'est une estimation à partir de règles fixes, pas une certitude : chaque maillon cite sa transaction.</p>
+  <p class="muted small lk-note">Le lien repose uniquement sur des transactions remontées depuis ${L.main ? short(L.main) : 'l\'adresse analysée'}, jamais sur la détention ou le partage d'un token : premier financement 88 %, transferts de SOL répétés ou dans les deux sens 75 %, transfert de SOL simple 65 % ; les maillons d'une chaîne se multiplient, et une source qui finance plus de 50 wallets compte moitié moins. Par défaut seuls les liens de 60 % ou plus sont affichés. C'est une estimation à partir de règles fixes, pas une certitude : chaque maillon cite sa transaction.</p>
   <div class="tbl-wrap"><table class="tbl rel"><thead><tr><th>Token</th><th>Lien avec le créateur</th><th>Pourquoi</th><th>Créé le</th><th>Créé par</th><th>Aujourd'hui</th><th></th></tr></thead><tbody>${shown.slice(0, 400).map((r) => {
     const m = S.meta[r.mint] || {};
     const rs = (r.link && r.link.reasons) || [];
