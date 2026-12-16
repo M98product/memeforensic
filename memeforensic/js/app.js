@@ -424,7 +424,8 @@ async function cascade(main, run) {
   }
   // 2. wallets the main wallet sent SOL to (most likely its own wallets), then its other big counterparties
   const cps = counterparties(main);
-  const cands = [...cps.filter((c) => c.out >= 0.05).sort((x, y) => y.out - x.out), ...cps.filter((c) => c.out < 0.05)].map((c) => c.addr);
+  const avgOut = (c) => { const n = new Set(c.sigs).size || 1; return c.out / n; };
+  const cands = [...cps.filter((c) => avgOut(c) >= 0.2).sort((x, y) => y.out - x.out), ...cps.filter((c) => avgOut(c) < 0.2)].map((c) => c.addr);
   try { await classifyAddrs(cands.slice(0, 60), run); } catch (e) { if (e instanceof Cancelled) throw e; }
   const pick = cands.filter((a) => usable(a) && S.kinds[a] && S.kinds[a].kind === 'wallet' && !W(a).analyzed).slice(0, S.depth.cascade);
   if (!pick.length) return;
@@ -679,9 +680,12 @@ function devCluster_() {
   }
   const isWallet = (a) => S.kinds[a] && S.kinds[a].kind === 'wallet';
   for (const e of edges()) {
-    if (e.from === c && e.sol >= 0.05 && isWallet(e.to)) add(e.to, `Financé par le créateur (${fmt(e.sol)} SOL)`, e.sigs[0]);
+    // real funding only: at least 0.2 SOL per transaction on average. Many small payments to the same address are
+    // fees or tips (trading bots, priority fee services), not a link between wallets.
+    const real = e.count > 0 && e.sol / e.count >= 0.2;
+    if (e.from === c && real && isWallet(e.to)) add(e.to, `Financé par le créateur (${fmt(e.sol)} SOL)`, e.sigs[0]);
     if (e.from === c && e.tokens[S.target] > 0 && (isWallet(e.to) || (S.token.holders.find((h) => h.owner === e.to) || {}).ownerKind === 'wallet')) add(e.to, 'A reçu le token directement du créateur', e.sigs[0]);
-    if (e.to === c && e.sol >= 0.05 && isWallet(e.from)) add(e.from, `A envoyé ${fmt(e.sol)} SOL au créateur`, e.sigs[0]);
+    if (e.to === c && real && isWallet(e.from)) add(e.from, `A envoyé ${fmt(e.sol)} SOL au créateur`, e.sigs[0]);
   }
   for (let pass = 0; pass < 2; pass++) for (const w of S.W.values()) {
     const f = w.origin && w.origin.funder;
