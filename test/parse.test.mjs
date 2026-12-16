@@ -209,3 +209,43 @@ test('token score: healthy token beats a concentrated one, missing criteria are 
   assert.match(f, /mint active/); assert.match(f, /Concentration/); assert.match(f, /33 tokens/);
   assert.equal(score(normalize({ id: 'B', holderCount: 500 })).score, null, 'too little data: no score');
 });
+
+// ---------- smart wallets ----------
+test('trades: buys and sells in SOL, transfers and tiny-rent "buys" are not trades', async () => {
+  const { extractTrades } = await import('../lib/smart.js');
+  const A = 'WalletAAAA', M = 'MintM', tx = (o) => ({ ok: true, feePayer: A, fee: 0.001, ...o });
+  const ev = extractTrades([
+    tx({ signature: 's1', time: 100, focusSol: -1, focusTokens: { [M]: 1000 } }),
+    tx({ signature: 's2', time: 200, focusSol: 0, focusTokens: { [M]: -1000, So11111111111111111111111111111111111111112: 2 } }),
+    tx({ signature: 's3', time: 300, focusSol: -0.00204, focusTokens: { MintAirdrop: 50 } }),
+    tx({ signature: 's4', time: 400, focusSol: 0, focusTokens: { [M]: 5, EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: -20 } }),
+    tx({ signature: 's5', time: 500, ok: false, focusSol: -1, focusTokens: { [M]: 9 } }),
+  ], A);
+  assert.deepEqual(ev.map((e) => e.kind), ['buy', 'sell', 'in', 'skip']);
+  assert.equal(ev[0].sol, 1.001); assert.equal(ev[1].sol, 1.999);
+});
+
+test('performance: realized profit, incomplete positions left out, no score on too few trades, one lucky token penalized', async () => {
+  const { computePerf } = await import('../lib/smart.js');
+  const now = 100 * 86400;
+  const ev = [];
+  const pair = (mint, t, cost, got) => { ev.push({ t, mint, kind: 'buy', qty: 100, sol: cost }, { t: t + 600, mint, kind: 'sell', qty: 100, sol: got }); };
+  pair('A', now - 5 * 86400, 1, 2); pair('B', now - 4 * 86400, 1, 1.5); pair('C', now - 3 * 86400, 1, 0.5);
+  ev.push({ t: now - 2 * 86400, mint: 'X', kind: 'in' }, { t: now - 2 * 86400 + 5, mint: 'X', kind: 'sell', qty: 10, sol: 50 });
+  ev.push({ t: now - 86400, mint: 'O', kind: 'buy', qty: 10, sol: 1 });
+  ev.sort((a, b) => a.t - b.t);
+  const few = computePerf(ev, { oldestTime: now - 40 * 86400, priceSol: { O: 0.2 }, created: { A: now - 5 * 86400 - 60 } }, now);
+  assert.equal(few.stats.closed, 3); assert.equal(few.stats.wins, 2); assert.equal(few.stats.realized, 1);
+  assert.equal(few.stats.incomplete, 0, 'X was never bought: not a traded position'); assert.equal(few.stats.unrealized, 1); assert.equal(few.stats.open, 1);
+  assert.equal(few.score, null, 'fewer than 5 closed positions: no score');
+  assert.equal(few.stats.periods.d7, 1); assert.equal(few.stats.periods.d30, 1); assert.equal(few.stats.periods.d90, null, '90 days not covered by the history read');
+  assert.equal(few.stats.early, 1);
+  pair('D', now - 6 * 86400, 1, 1.4); pair('E', now - 7 * 86400 + 100, 1, 1.3); pair('F', now - 2 * 86400, 1, 1.2);
+  ev.sort((a, b) => a.t - b.t);
+  const ok = computePerf(ev, { oldestTime: now - 40 * 86400 }, now);
+  assert.ok(ok.score != null && ok.score > 40 && ok.score <= 100, String(ok.score));
+  const lucky = computePerf([...ev, { t: now - 1000, mint: 'Z', kind: 'buy', qty: 1, sol: 1 }, { t: now - 900, mint: 'Z', kind: 'sell', qty: 1, sol: 60 }].sort((a, b) => a.t - b.t), { oldestTime: now - 40 * 86400 }, now);
+  assert.ok(lucky.flags.some((f) => f.key === 'onehit'));
+  const profitPts = (r) => r.parts.find((p) => p.key === 'profit').points;
+  assert.ok(profitPts(lucky) < 25 * 0.6, 'one exceptional trade must not max the profitability criterion');
+});
