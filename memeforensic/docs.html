@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=12">
-<link rel="stylesheet" href="css/site.css?v=12">
+<link rel="stylesheet" href="css/base.css?v=13">
+<link rel="stylesheet" href="css/site.css?v=13">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -42,6 +42,7 @@
     <h4>Comprendre</h4>
     <a href="#preuves">Catégories de preuves</a>
     <a href="#rug">Alerte « possible rug »</a>
+    <a href="#lien">Lien entre tokens</a>
     <a href="#smart">Smart Wallets et Live</a>
     <a href="#detections">Détections automatiques</a>
     <a href="#limites">Limites connues</a>
@@ -140,6 +141,25 @@
       <h2><span class="n">+</span>Groupe du créateur et alerte « possible rug »</h2>
       <p>Pour un token, MemeForensic reconstitue le <strong>groupe du créateur</strong> : le wallet qui l'a financé et la chaîne de financement au-dessus (2 niveaux en Standard, 4 en Approfondie), les wallets que le créateur a financés (au moins 0,2 SOL par transaction : les petits paiements répétés sont des frais ou des pourboires), ceux qui ont reçu le token directement de lui, et les gros holders dont le premier financement vient d'un membre du groupe. L'historique de ces wallets est lu pour retrouver <strong>les autres tokens qu'ils ont créés</strong>.</p>
       <p>Si le groupe détient 20 % du token ou plus (ou 30 % de ce qui n'est pas dans un pool), une alerte rouge « Attention : possible rug » s'affiche avec le pourcentage et le nombre de wallets liés ; à partir de 8 %, une alerte orange. Chaque lien a sa transaction de preuve. C'est un indice : un lien financier ne prouve pas que les wallets appartiennent à la même personne.</p>
+    </section>
+
+    <section id="lien">
+      <h2><span class="n">+</span>Related Tokens : force du lien avec le créateur</h2>
+      <p>L'enquête explore autour du créateur : sa chaîne de financement (3 niveaux en Standard, 6 en Approfondie), les wallets qu'il a financés, ceux avec lesquels il a échangé des tokens directement, et les wallets « frères » financés par les mêmes sources. L'historique de chacun est lu pour y trouver les tokens qu'il a créés.</p>
+      <p>Chaque token reçoit un <strong>pourcentage de lien</strong> entre le wallet qui l'a créé et le créateur analysé :</p>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Lien observé</th><th>Poids</th></tr></thead>
+        <tbody>
+          <tr><td>Même wallet créateur</td><td>100 %</td></tr>
+          <tr><td>Premier financement de l'un par l'autre</td><td>88 %</td></tr>
+          <tr><td>Transferts de SOL répétés (3 ou plus) ou dans les deux sens</td><td>75 %</td></tr>
+          <tr><td>Transfert direct de tokens, sans DEX</td><td>70 %</td></tr>
+          <tr><td>Transfert de SOL simple (0,2 SOL ou plus par transaction)</td><td>65 %</td></tr>
+          <tr><td>Le créateur a lui-même échangé ce token</td><td>+8 points</td></tr>
+          <tr><td>Source qui finance plus de 15 wallets</td><td>poids divisé par 2</td></tr>
+        </tbody>
+      </table></div>
+      <p>Les maillons d'une chaîne se multiplient : deux wallets financés par la même source donnent 88 % × 88 % = 77 %. À partir de 80 % le lien est dit « très probable », de 60 % « probable », de 40 % « possible ». Ces poids sont des règles fixes choisies pour ordonner les indices : ce n'est pas une probabilité mesurée sur des cas vérifiés, et un lien financier ne prouve pas que deux wallets appartiennent à la même personne. Chaque maillon cite sa transaction.</p>
     </section>
 
     <section id="smart">
@@ -272,7 +292,7 @@ npm test                 # tests du décodeur</code></pre>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=12" type="module"></script>
-<script src="js/docs.js?v=12" type="module"></script>
+<script src="js/common.js?v=13" type="module"></script>
+<script src="js/docs.js?v=13" type="module"></script>
 </body>
 </html>
