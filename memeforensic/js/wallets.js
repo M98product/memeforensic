@@ -24,7 +24,7 @@ async function load() {
   try { L = await api('swlist'); } catch (e) { log(`Lecture impossible : ${esc(e.message)}`, 'err'); return; }
   if (!L.persistent) { log('La base Redis n\'est pas connectée : les Smart Wallets ne peuvent pas être enregistrés.', 'err'); }
   $('#swMeta').innerHTML = `<span><b>${L.tokensScanned}</b> tokens analysés</span><span><b>${L.candidatesTotal}</b> candidats</span><span><b>${L.evaluated}</b> wallets évalués</span><span><b>${L.ranked.length}</b> classés</span>`;
-  if (L.costs) { $('#cDiscover').textContent = `Coût : ${L.costs.discover}`; $('#cEval').textContent = 'Coût : 10 à 100 crédits par wallet (≈ 30 à 300 pour 3)'; }
+  if (L.costs) { $('#cDiscover').textContent = `Coût : ${L.costs.discover}`; $('#cEval').textContent = 'Coût : 10 à 100 crédits par wallet (≈ 30 à 300 pour 3) ; les bots à haute fréquence sont écartés pour 1 crédit'; }
   $('#swCount').textContent = `· ${L.ranked.length} wallet${L.ranked.length > 1 ? 's' : ''} avec au moins 5 positions clôturées`;
   $('#swRank').innerHTML = L.ranked.length ? `<table class="d-tbl"><thead><tr><th>#</th><th>Wallet</th><th>Score</th><th class="r">Profit réalisé</th><th class="r">Réussite</th><th class="r">ROI médian</th><th class="r">Positions clôturées</th><th class="r">Détention médiane</th><th class="r">Entrées précoces</th><th class="r">Dernier trade</th></tr></thead><tbody>${L.ranked.map((w, i) => `<tr class="row" data-w="${esc(w.address)}" tabindex="0" role="button">
       <td class="muted">${i + 1}</td><td><span class="mono">${esc(short(w.address))}</span>${(w.flags || []).map((f) => `<span class="fl">${esc(FLAG[f] || f)}</span>`).join('')}</td>
@@ -34,8 +34,8 @@ async function load() {
     : '<p class="muted d-empty">Aucun wallet classé pour l\'instant. Lancez « Chercher des candidats », puis « Évaluer les candidats ».</p>';
   $('#swCandCount').textContent = `· ${L.candidatesTotal}`;
   $('#swCand').innerHTML = L.candidates.length ? `<table class="d-tbl"><thead><tr><th>Wallet</th><th class="r">Tokens où il est acheteur précoce</th><th>État</th><th></th></tr></thead><tbody>${L.candidates.map((c) => `<tr><td class="mono">${esc(short(c.address, 6))}</td><td class="r">${c.hits}</td>
-      <td>${c.evaluated ? (c.score != null ? `évalué · score ${c.score}` : '<span class="muted">évalué · données insuffisantes pour un score</span>') : '<span class="muted">non évalué</span>'}</td>
-      <td class="r">${c.evaluated ? `<button class="link small" data-w="${esc(c.address)}">Voir</button>` : `<button class="link small" data-eval="${esc(c.address)}">Évaluer (10 à 100 crédits)</button>`}</td></tr>`).join('')}</tbody></table>` : '<p class="muted d-empty">Aucun candidat. Lancez « Chercher des candidats ».</p>';
+      <td>${c.skipped === 'bot' ? `<span class="muted">écarté : bot à haute fréquence (≈ ${c.txPerDay} transactions par jour)</span>` : c.evaluated ? (c.score != null ? `évalué · score ${c.score}` : '<span class="muted">évalué · données insuffisantes pour un score</span>') : '<span class="muted">non évalué</span>'}</td>
+      <td class="r">${c.skipped ? '' : c.evaluated ? `<button class="link small" data-w="${esc(c.address)}">Voir</button>` : `<button class="link small" data-eval="${esc(c.address)}">Évaluer (10 à 100 crédits)</button>`}</td></tr>`).join('')}</tbody></table>` : '<p class="muted d-empty">Aucun candidat. Lancez « Chercher des candidats ».</p>';
 }
 
 function showDetail(d) {
@@ -46,7 +46,7 @@ function showDetail(d) {
   el.innerHTML = `<div class="sw-modal"><div class="sw-modal-in"><button class="x" data-close aria-label="Fermer">×</button>
     <p class="kicker">Wallet</p><h3 class="mono">${esc(d.address)}</h3>
     <p class="muted small">${d.txCount} transactions lues sur 90 jours${d.truncated ? ' (partiel : les 1 000 plus récentes)' : ''} · mis à jour le ${new Date(d.at).toLocaleString('fr-FR')}${d.credits != null ? ` · ${d.credits} crédits Helius pour cette ${d.incremental ? 'mise à jour' : 'évaluation'}` : ''}</p>
-    <div class="sw-top"><div class="sw-score ${d.score == null ? 'none' : cls(d.score)}"><b>${d.score == null ? '—' : d.score}</b><span>${d.score == null ? 'pas de score : moins de 5 positions clôturées' : 'sur 100'}</span></div>
+    <div class="sw-top"><div class="sw-score ${d.score == null ? 'none' : cls(d.score)}"><b>${d.score == null ? '—' : d.score}</b><span>${d.score == null ? 'pas de score : moins de 5 positions clôturées' : `sur 100${d.scoreNote ? ` · ${esc(d.scoreNote)}` : ''}`}</span></div>
       <div class="sw-kpi"><div><span>Profit réalisé <i>vérifié</i></span><b>${sol(s.realized)}</b></div><div><span>Gain non réalisé <i>estimé</i></span><b>${sol(s.unrealized)}</b></div><div><span>Taux de réussite</span><b>${s.winRate == null ? na : `${(s.winRate * 100).toFixed(0)} %`}</b></div><div><span>ROI moyen / médian</span><b>${pct(s.roiAvg)} / ${pct(s.roiMedian)}</b></div>
       <div><span>Tokens achetés</span><b>${s.tokensBought}</b></div><div><span>Positions clôturées</span><b>${s.closed}</b></div><div><span>Détention moyenne</span><b>${dur(s.holdAvg)}</b></div><div><span>Achats très tôt</span><b>${s.earlyKnown ? `${s.early} / ${s.earlyKnown}` : na}</b></div></div></div>
     <div class="sw-per">${per(P.d7, '7 jours')}${per(P.d30, '30 jours')}${per(P.d90, '90 jours')}</div>
@@ -84,7 +84,7 @@ $('#bDiscover').addEventListener('click', () => run('Analyse des premiers achete
 }));
 $('#bEval').addEventListener('click', () => run('Évaluation de 3 candidats…', async () => {
   const d = await api('sweval', { n: 3 });
-  log(d.evaluated.length ? `${d.evaluated.map((w) => `${esc(short(w.address))} : ${w.error ? esc(w.error) : w.score != null ? `score ${w.score}` : `pas de score (${w.closed} positions clôturées)`}`).join(' · ')} · <b>${d.credits} crédits</b> · ${d.remaining} candidats restants.` : 'Aucun candidat à évaluer : lancez d\'abord « Chercher des candidats ».', 'ok');
+  log(d.evaluated.length ? `${d.evaluated.map((w) => `${esc(short(w.address))} : ${w.skipped ? `bot écarté pour 1 crédit (≈ ${w.txPerDay} tx/jour)` : w.error ? esc(w.error) : w.score != null ? `score ${w.score}` : `pas de score (${w.closed} positions clôturées)`}`).join(' · ')} · <b>${d.credits} crédits</b> · ${d.remaining} candidats restants.` : 'Aucun candidat à évaluer : lancez d\'abord « Chercher des candidats ».', 'ok');
 }));
 $('#fOne').addEventListener('submit', (e) => { e.preventDefault(); const a = $('#oneAddr').value.trim(); if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) { log('Adresse de wallet invalide.', 'err'); return; } evalOne(a); });
 document.addEventListener('click', async (e) => {

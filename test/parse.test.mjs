@@ -249,3 +249,12 @@ test('performance: realized profit, incomplete positions left out, no score on t
   const profitPts = (r) => r.parts.find((p) => p.key === 'profit').points;
   assert.ok(profitPts(lucky) < 25 * 0.6, 'one exceptional trade must not max the profitability criterion');
 });
+
+test('score: a losing wallet or a bot can never rank as smart', async () => {
+  const { computePerf } = await import('../lib/smart.js');
+  const now = 100 * 86400, ev = [];
+  for (let i = 0; i < 40; i++) { ev.push({ t: now - 3600 + i * 60, mint: 'M' + i, kind: 'buy', qty: 1, sol: 1 }, { t: now - 3600 + i * 60 + 2, mint: 'M' + i, kind: 'sell', qty: 1, sol: i % 3 ? 0.9 : 1.1 }); }
+  const r = computePerf(ev, { oldestTime: now - 3600, created: Object.fromEntries(ev.map((e) => [e.mint, e.t - 5])), txCount: 1000 }, now);
+  assert.ok(r.stats.realized < 0); assert.ok(r.flags.some((f) => f.key === 'bot'));
+  assert.ok(r.score < 45, String(r.score)); assert.match(r.scoreNote, /aucun profit/);
+});
