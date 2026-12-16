@@ -246,3 +246,33 @@ body.has-inv .recent{display:none}
 .pill.age-f{border-color:var(--or);color:var(--or2)}
 .pill.age-o,.pill.age-u{color:var(--t3)}
 tr.dim td{opacity:.55}
+
+/* filters */
+.filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:0 0 16px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--s1);font-size:13px;color:var(--t2)}
+.filters label{display:flex;align-items:center;gap:8px}
+.filters select{height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:6px;background:var(--s2);color:var(--text)}
+.filters .chk input{accent-color:var(--or)}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:7px;overflow:hidden}
+.seg button{height:30px;padding:0 12px;background:var(--s2);color:var(--t2);border:0;border-right:1px solid var(--line2);font:inherit;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--or);color:#140800;font-weight:600}
+.f-note{margin:-6px 0 12px}
+/* plain-language summaries */
+.brief ul{display:grid;gap:8px;font-size:14.5px;line-height:1.5}
+.brief li{padding-left:16px;position:relative}
+.brief li::before{content:'';position:absolute;left:0;top:.62em;width:6px;height:6px;border-radius:50%;background:var(--or)}
+.brief b{color:var(--text);font-weight:600}
+.verdict{margin-top:12px;padding:8px 12px;border-radius:7px;font-weight:600;font-size:14px}
+.verdict.high{background:rgba(239,68,68,.14);color:var(--err)}
+.verdict.mid{background:var(--or-soft);color:var(--or2)}
+.verdict.low{background:var(--s2);color:var(--t2)}
+/* transfers list */
+.who{display:inline-block;margin-top:3px;padding:1px 7px;border-radius:9px;font-size:11px;background:var(--s3);color:var(--t2);white-space:nowrap}
+.who.main{background:var(--or);color:#140800;font-weight:600}
+.who.up{background:var(--or-soft);color:var(--or2)}
+.who.fresh{border:1px solid var(--or);background:transparent;color:var(--or2)}
+.who.ex{background:rgba(147,164,189,.16);color:var(--ex)}
+.tbl.tr-l td{vertical-align:top}
+.tbl.tr-l td.arr{color:var(--t3);padding-left:0;padding-right:0}
+.tbl.tr-l tr.hl td{background:rgba(255,106,19,.06)}
