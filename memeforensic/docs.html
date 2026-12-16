@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=3">
-<link rel="stylesheet" href="css/site.css?v=3">
+<link rel="stylesheet" href="css/base.css?v=4">
+<link rel="stylesheet" href="css/site.css?v=4">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -158,6 +158,10 @@
         <li><strong>Concentration</strong> : part de la supply détenue par les 10 plus gros wallets (hors pools).</li>
         <li><strong>Ventes du créateur</strong> dans les transactions lues.</li>
       </ul>
+      <h3>Premier financement d'un wallet</h3>
+      <p>Avec une clé Helius, MemeForensic lit l'historique du wallet <strong>dans l'ordre chronologique</strong>, à partir de sa toute première transaction réussie, quelle que soit sa taille (testé sur un hot wallet de plusieurs millions de transactions). Il retient la première entrée de SOL (au-delà de 0,001 SOL, pour ignorer la poussière), ou à défaut la première entrée de token, avec la date, le montant, l'expéditeur et le type : transfert, retrait d'exchange, swap, bridge. Une vérification confirme qu'aucune transaction réussie n'est plus ancienne.</p>
+      <p>Si rien n'est trouvé dans les 100 premières transactions, le résultat dit « non identifié » : rien n'est déduit. Sans clé Helius, l'ancienne méthode (remonter page par page) est utilisée, avec ses limites affichées.</p>
+      <p>Coût : environ 10 crédits Helius par wallet (20 au maximum), puis 0 : le résultat est gardé en cache, car le premier financement d'un wallet ne change jamais.</p>
     </section>
 
     <section id="limites">
@@ -207,6 +211,7 @@ npm test                 # tests du décodeur</code></pre>
           <tr><td><code>/api/origin</code></td><td><code>address</code>, <code>before</code>, <code>pages</code></td><td>Remonte vers la première transaction visible.</td></tr>
           <tr><td><code>/api/parse</code></td><td><code>sigs</code>, <code>focus</code></td><td>Décode jusqu'à 60 signatures.</td></tr>
           <tr><td><code>/api/tokens</code></td><td><code>mints</code></td><td>Noms et symboles.</td></tr>
+          <tr><td><code>/api/firstfund</code></td><td><code>address</code></td><td>Premier financement (historique chronologique Helius, mis en cache).</td></tr>
           <tr><td><code>/api/kinds</code></td><td><code>addresses</code></td><td>Wallet, programme ou compte de programme.</td></tr>
           <tr><td><code>/api/watch</code></td><td><code>address</code>, <code>until</code></td><td>Nouvelles transactions depuis une signature.</td></tr>
         </tbody>
@@ -243,7 +248,7 @@ npm test                 # tests du décodeur</code></pre>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=3" type="module"></script>
-<script src="js/docs.js?v=3" type="module"></script>
+<script src="js/common.js?v=4" type="module"></script>
+<script src="js/docs.js?v=4" type="module"></script>
 </body>
 </html>

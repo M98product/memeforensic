@@ -117,3 +117,56 @@ test('Redis config: plain names, Vercel integration names with a prefix, never t
   assert.deepEqual(redisConfig({ MEMEFORENSIC_KV_REST_API_READ_ONLY_TOKEN: 'ro', MEMEFORENSIC_KV_REST_API_TOKEN: 'rw', MEMEFORENSIC_KV_REST_API_URL: 'https://b.upstash.io/', MEMEFORENSIC_KV_URL: 'rediss://x' }), { url: 'https://b.upstash.io', token: 'rw' });
   assert.equal(redisConfig({ MEMEFORENSIC_KV_URL: 'rediss://x' }), null);
 });
+
+// ---------- first funding (Helius chronological history), with a fake provider: no network ----------
+const W1 = '7YfcXmJCuHGwsj5xD6w9DM2R3gC9JLHf9Np7ApE8gqKG';
+const FUNDER = 'FsH5oYaDZrXmQnMq8UrDe92k464T34bqiWHR7L2VnG2Z';
+const DUSTER = '5QxHMi9Tr85aKBbd6njtraBycAjAgrYKnBLhybNq4RRT';
+const solTx = (sig, from, to, lamports, time) => ({
+  blockTime: time, slot: time, transaction: { signatures: [sig], message: { accountKeys: [{ pubkey: from, signer: true }, { pubkey: to }, { pubkey: SYS }], instructions: [sys('transfer', { source: from, destination: to, lamports })] } },
+  meta: { err: null, fee: 5000, preBalances: [10e9, 0, 1], postBalances: [10e9 - lamports - 5000, lamports, 1], preTokenBalances: [], postTokenBalances: [], innerInstructions: [] },
+});
+function fakeProvider(pages) {
+  const calls = [];
+  return { calls, hasHelius: true, rpc: async (method, params) => {
+    calls.push(method);
+    if (method === 'getTransactionsForAddress') { const p = pages.shift() || { data: [], paginationToken: null }; return p; }
+    if (method === 'getSignaturesForAddress') return [];
+    throw new Error('unexpected ' + method);
+  } };
+}
+
+test('first funding: dust is skipped, the first real SOL inflow is kept, result is cached', async () => {
+  const { firstFunding } = await import('../lib/core.js');
+  const sig1 = '2'.repeat(87), sig2 = '3'.repeat(87);
+  const P = fakeProvider([{ data: [solTx(sig1, DUSTER, W1, 1000, 100), solTx(sig2, FUNDER, W1, 3e9, 200)], paginationToken: null }]);
+  const r = await firstFunding(P, W1);
+  assert.equal(r.method, 'helius-asc');
+  assert.equal(r.funding.from, FUNDER);
+  assert.equal(r.funding.amount, 3);
+  assert.equal(r.funding.asset, 'SOL');
+  assert.equal(r.funding.sig, sig2);
+  assert.equal(r.funding.kind, 'Transfert de SOL');
+  assert.equal(r.firstTx.sig, sig1);
+  assert.equal(r.complete, true);
+  assert.equal(r.verified, true);
+  const again = await firstFunding(P, W1);
+  assert.equal(again.cached, true);
+  assert.equal(P.calls.filter((m) => m === 'getTransactionsForAddress').length, 1, 'no second download');
+});
+
+test('first funding: nothing found is reported as such, never invented', async () => {
+  const { firstFunding } = await import('../lib/core.js');
+  const W2 = 'C3p8ZUcG4qGSzQXoYVW2WqNfMSDhiPr9ynqbP7twowb9';
+  const P = fakeProvider([{ data: [solTx('4'.repeat(87), W2, FUNDER, 1e9, 100)], paginationToken: 'x:1' }, { data: [], paginationToken: null }]);
+  const r = await firstFunding(P, W2);
+  assert.equal(r.funding, null);
+  assert.match(r.note, /Aucune entrée/);
+  assert.equal(P.calls.filter((m) => m === 'getTransactionsForAddress').length, 2, 'reads 25, then 75 more, then stops');
+});
+
+test('first funding: without Helius the method says it is unavailable', async () => {
+  const { firstFunding } = await import('../lib/core.js');
+  const r = await firstFunding({ hasHelius: false, rpc: async () => { throw new Error('no'); } }, 'D9p31UAq3J4hpqVmTwvzvbjDkdLWnfqmD9Gh1bXEVFuo');
+  assert.equal(r.method, 'unavailable');
+});
