@@ -192,3 +192,20 @@ test('history: one Helius call per page, pagination token as cursor, standard me
   assert.deepEqual(calls, [['getTransactionsForAddress', undefined], ['getTransactionsForAddress', '900:1']]);
   await assert.rejects(() => history({ hasHelius: false, rpc: async () => [] }, W1, { before: '900:1' }));
 });
+
+// ---------- token scoring ----------
+test('token score: healthy token beats a concentrated one, missing criteria are left out, not invented', async () => {
+  const { normalize, score, flags } = await import('../lib/tokens.js');
+  const base = { id: 'A', name: 'a', symbol: 'A', holderCount: 2000, liquidity: 80000, createdAt: new Date(Date.now() - 3600000).toISOString(),
+    stats1h: { holderChange: 40, volumeChange: 120, buyVolume: 60000, sellVolume: 40000, numBuys: 500, numSells: 300, numTraders: 400, numNetBuyers: 80 }, organicScore: 60,
+    audit: { mintAuthorityDisabled: true, freezeAuthorityDisabled: true, topHoldersPercentage: 18 } };
+  const good = score(normalize(base));
+  const bad = score(normalize({ ...base, audit: { mintAuthorityDisabled: false, freezeAuthorityDisabled: true, topHoldersPercentage: 70 }, stats1h: { ...base.stats1h, holderChange: -10, buyVolume: 20000, sellVolume: 80000 } }));
+  assert.ok(good.score > bad.score + 20, `${good.score} vs ${bad.score}`);
+  assert.ok(good.score <= 100 && bad.score >= 0);
+  assert.equal(good.basis, 90, 'the Smart Wallets criterion is not available yet and must not count');
+  assert.equal(good.parts.find((p) => p.key === 'smart').points, null);
+  const f = flags(normalize({ ...base, audit: { mintAuthorityDisabled: false, topHoldersPercentage: 70, devMints: 33 } })).map((x) => x.text).join(' | ');
+  assert.match(f, /mint active/); assert.match(f, /Concentration/); assert.match(f, /33 tokens/);
+  assert.equal(score(normalize({ id: 'B', holderCount: 500 })).score, null, 'too little data: no score');
+});
