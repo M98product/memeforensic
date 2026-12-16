@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=18">
-<link rel="stylesheet" href="css/site.css?v=18">
+<link rel="stylesheet" href="css/base.css?v=19">
+<link rel="stylesheet" href="css/site.css?v=19">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -17,8 +17,6 @@
   <a class="logo" href="/" aria-label="MemeForensic, accueil"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6.5 23.5 11.2 9.5l4.8 9 4.8-9 4.7 14" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="6.5" cy="23.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="11.2" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="18.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="20.8" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="25.5" cy="23.5" r="3.3" fill="#ff6a13"/></svg><b>meme</b><span>forensic</span></a>
   <nav class="nav" id="nav" aria-label="Navigation principale">
     <a href="/">Accueil</a>
-    <a href="/dashboard">Dashboard</a>
-    <a href="/wallets">Smart Wallets</a>
     <a href="/live">Live</a>
     <a href="/app">Application</a>
     <a href="/docs" aria-current="page">Docs</a>
@@ -42,9 +40,10 @@
     <h4>Comprendre</h4>
     <a href="#preuves">Catégories de preuves</a>
     <a href="#rug">Alerte « possible rug »</a>
+    <a href="#traque">Traque</a>
     <a href="#age">Wallets récents</a>
     <a href="#lien">Lien entre tokens</a>
-    <a href="#smart">Smart Wallets et Live</a>
+    <a href="#smart">Live Tracking</a>
     <a href="#detections">Détections automatiques</a>
     <a href="#limites">Limites connues</a>
     <h4>Installer</h4>
@@ -151,9 +150,21 @@
       <p>Les wallets plus anciens, ou dont l'âge n'a pas pu être établi, restent visibles mais ne sont ni suivis ni comptés : ils sortent du pourcentage du groupe du créateur et, par défaut, de Related Tokens. Le créateur lui-même est toujours compté, quel que soit son âge.</p>
     </section>
 
+    <section id="traque">
+      <h2><span class="n">+</span>Ce que la traque vérifie</h2>
+      <ul class="dl">
+        <li><strong>Chaîne de financement jusqu'au bout</strong> : qui a financé le créateur, puis ce wallet, et ainsi de suite, jusqu'à un exchange, une adresse qui finance plus de 15 wallets (service), l'absence de financement plus ancien, ou la limite de profondeur (6 niveaux en Standard, 12 en Approfondie). La raison de l'arrêt est affichée.</li>
+        <li><strong>Achats au lancement</strong> : pour les premiers acheteurs du token, le délai après la création et le premier financement de chacun. Un acheteur financé par le créateur ou ses wallets est signalé ; acheter vite ne suffit pas, les bots le font aussi.</li>
+        <li><strong>Destinations communes</strong> : adresses qui reçoivent des SOL de plusieurs wallets suivis (0,2 SOL ou plus par transaction).</li>
+        <li><strong>Devenir des autres tokens</strong> : liquidité et capitalisation actuelles selon Jupiter (données estimées). Un token absent de Jupiter est indiqué « inconnu », pas « mort ».</li>
+        <li><strong>Continuer la traque</strong> : quand une limite est atteinte, un bouton reprend l'exploration sans relire ce qui est déjà lu.</li>
+        <li><strong>Transferts et filtres</strong> : l'onglet Transferts liste les mouvements entre wallets avec une phrase d'explication ; les filtres de période et de montant ne changent que l'affichage, pas les calculs de liens.</li>
+      </ul>
+    </section>
+
     <section id="lien">
       <h2><span class="n">+</span>Related Tokens : force du lien avec le créateur</h2>
-      <p>L'enquête explore autour du créateur : sa chaîne de financement (3 niveaux en Standard, 6 en Approfondie), les wallets qu'il a financés, ceux avec lesquels il a échangé des tokens directement, et les wallets « frères » financés par les mêmes sources. L'historique de chacun est lu pour y trouver les tokens qu'il a créés.</p>
+      <p>L'enquête explore autour du créateur : sa chaîne de financement, les wallets qu'il a financés, ceux avec lesquels il a échangé des tokens directement, et les wallets « frères » financés par les mêmes sources. L'historique de chacun est lu pour y trouver les tokens qu'il a créés.</p>
       <p>Le lien repose uniquement sur des transactions remontées depuis le créateur, jamais sur la détention ou le partage d'un token. Le token analysé n'apparaît pas dans la liste ; un autre token du même nom est signalé « même nom, autre token ». Par défaut sont affichés les tokens créés par le créateur, par les wallets de sa chaîne de financement (ses possibles adresses précédentes, quel que soit leur âge) et par les wallets liés de moins de 7 jours, avec un lien de 60 % ou plus.</p>
       <p>Chaque token reçoit un <strong>pourcentage de lien</strong> entre le wallet qui l'a créé et le créateur analysé :</p>
       <div class="tbl-wrap"><table>
@@ -170,11 +181,9 @@
     </section>
 
     <section id="smart">
-      <h2><span class="n">+</span>Dashboard, Smart Wallets et Live Tracking</h2>
+      <h2><span class="n">+</span>Live Tracking</h2>
       <ul class="dl">
-        <li><strong>Dashboard</strong> : nouveaux tokens et tendances (données Jupiter, estimées), filtrés et notés sur 100. 0 crédit Helius.</li>
-        <li><strong>Smart Wallets</strong> : candidats = premiers acheteurs des tokens qui ont grandi ; performances sur 90 jours calculées en SOL à partir de leurs swaps (vérifié) ; pas de score sous 5 positions clôturées ; un wallet sans profit réalisé ou au comportement de bot ne peut pas être classé « smart ».</li>
-        <li><strong>Live Tracking</strong> : un webhook Helius surveille vos favoris et les Smart Wallets (score 60 ou plus), 50 au maximum. Alertes d'achat, de vente, de transfert important et d'achats groupés (plusieurs wallets surveillés sur le même token dans l'heure). 1 crédit par transaction reçue, 100 crédits par modification de la liste. Un wallet qui dépasse 1 500 transactions par jour est mis en liste noire.</li>
+        <li><strong>Live Tracking</strong> : un webhook Helius surveille les wallets que vous ajoutez, 50 au maximum. Alertes d'achat, de vente, de transfert important et d'achats groupés (plusieurs wallets surveillés sur le même token dans l'heure). 1 crédit par transaction reçue, 100 crédits par modification de la liste. Un wallet qui dépasse 1 500 transactions par jour est mis en liste noire.</li>
         <li><strong>Protection</strong> : définissez la variable <code>ADMIN_TOKEN</code> dans Vercel pour que seul le détenteur du jeton puisse modifier les favoris, la liste noire et la surveillance.</li>
       </ul>
     </section>
@@ -291,7 +300,7 @@ npm test                 # tests du décodeur</code></pre>
         <p>Investigation on-chain des memecoins Solana. Des faits lus sur la blockchain, des hypothèses présentées comme telles.</p>
         <p class="foot-status" id="footStatus"><i></i><span>Vérification de l'API…</span></p>
       </div>
-      <div><h4>Produit</h4><ul><li><a href="/dashboard">Dashboard des tokens</a></li><li><a href="/wallets">Smart Wallets</a></li><li><a href="/live">Live Tracking</a></li><li><a href="/app">Lancer une enquête</a></li><li><a href="/#fonctionnement">Fonctionnement</a></li><li><a href="/#exemple">Exemple réel</a></li><li><a href="/#preuves">Méthode</a></li></ul></div>
+      <div><h4>Produit</h4><ul><li><a href="/live">Live Tracking</a></li><li><a href="/app">Lancer une enquête</a></li><li><a href="/#fonctionnement">Fonctionnement</a></li><li><a href="/#exemple">Exemple réel</a></li><li><a href="/#preuves">Méthode</a></li></ul></div>
       <div><h4>Documentation</h4><ul><li><a href="/docs#demarrer">Démarrer</a></li><li><a href="/docs#types">Types d'adresses</a></li><li><a href="/docs#preuves">Catégories de preuves</a></li><li><a href="/docs#cles">Clés API</a></li><li><a href="/docs#api">API</a></li></ul></div>
       <div><h4>Projet</h4><ul><li><a href="https://github.com/M98product/memeforensic" rel="noopener">Code source</a></li><li><a href="/docs#limites">Limites connues</a></li><li><a href="/usage">API Usage</a></li><li><a href="https://solscan.io" rel="noopener">Solscan</a></li></ul></div>
     </div>
@@ -299,7 +308,7 @@ npm test                 # tests du décodeur</code></pre>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=18" type="module"></script>
-<script src="js/docs.js?v=18" type="module"></script>
+<script src="js/common.js?v=19" type="module"></script>
+<script src="js/docs.js?v=19" type="module"></script>
 </body>
 </html>

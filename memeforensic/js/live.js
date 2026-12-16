@@ -34,9 +34,9 @@ function render() {
   const d = D; if (!d) return;
   const last = d.lastEvent ? new Date(d.lastEvent).toLocaleTimeString('fr-FR') : 'aucune';
   $('#lMeta').innerHTML = `<span><b>${d.hook ? d.hook.watched : 0}</b> wallets surveillés</span><span><b>${d.eventsToday}</b> transactions reçues aujourd'hui</span><span>Dernière : <b>${last}</b></span>`;
-  const total = d.favorites.length + d.smart.length;
+  const total = d.favorites.length;
   $('#lStatus').innerHTML = `<div class="ls ${d.active ? 'on' : 'off'}"><i></i><div><b>${d.active ? 'Surveillance active' : 'Surveillance inactive'}</b>
-      <p class="muted small">${d.active ? `Webhook Helius actif depuis le ${new Date(d.hook.at).toLocaleString('fr-FR')}.` : total ? 'Des wallets sont prêts à être suivis : activez la surveillance.' : 'Ajoutez un wallet à suivre, ou évaluez des Smart Wallets (score 60 ou plus : suivis automatiquement).'} Coût : ${esc(d.costs.event)} ; ${esc(d.costs.sync)}.</p>
+      <p class="muted small">${d.active ? `Webhook Helius actif depuis le ${new Date(d.hook.at).toLocaleString('fr-FR')}.` : total ? 'Des wallets sont prêts à être suivis : activez la surveillance.' : 'Ajoutez un wallet à suivre.'} Coût : ${esc(d.costs.event)} ; ${esc(d.costs.sync)}.</p>
       ${d.noisy.length ? `<p class="warn small">${d.noisy.length} wallet(s) trop actif(s) mis en liste noire (${d.noisy.map((x) => esc(short(x))).join(', ')}) : synchronisez pour arrêter de payer leurs transactions.</p>` : ''}</div>
       <button class="btn ${d.pendingSync ? 'primary' : 'secondary'} sm" id="bSync" type="button" ${d.pendingSync ? '' : 'disabled'}>${d.pendingSync ? (d.active ? 'Appliquer les changements (100 crédits)' : total ? 'Activer la surveillance (100 crédits)' : 'Arrêter la surveillance') : 'À jour'}</button></div>`;
   const min = Number($('#fMin').value) || 0, grp = $('#fGroup').checked;
@@ -44,7 +44,7 @@ function render() {
   $('#lCount').textContent = `· ${list.length}${list.length !== d.alerts.length ? ` sur ${d.alerts.length}` : ''}`;
   $('#lFeed').innerHTML = list.length ? `<ul class="feed">${list.map(alertRow).join('')}</ul>` : `<p class="muted d-empty">${d.alerts.length ? 'Aucune alerte ne passe les filtres.' : d.active ? 'En attente : aucune transaction reçue pour l\'instant.' : 'Aucune alerte. La surveillance n\'est pas active.'}</p>`;
   const row = (a, tag, act) => `<li><span class="mono">${esc(short(a, 6))}</span>${tag ? `<span class="fl">${tag}</span>` : ''}${d.counts[a] ? `<span class="muted small">${d.counts[a]} tx aujourd'hui</span>` : ''}<span class="acts">${act}</span></li>`;
-  $('#lWatched').innerHTML = total ? `<ul class="wl2">${d.favorites.map((a) => row(a, 'favori', `<button class="link small" data-unfav="${esc(a)}">Retirer</button> <button class="link small" data-black="${esc(a)}">Liste noire</button>`)).join('')}${d.smart.map((a) => row(a, 'Smart Wallet', `<button class="link small" data-black="${esc(a)}">Liste noire</button>`)).join('')}</ul>` : '<p class="muted small">Aucun wallet.</p>';
+  $('#lWatched').innerHTML = total ? `<ul class="wl2">${d.favorites.map((a) => row(a, 'favori', `<button class="link small" data-unfav="${esc(a)}">Retirer</button> <button class="link small" data-black="${esc(a)}">Liste noire</button>`)).join('')}</ul>` : '<p class="muted small">Aucun wallet.</p>';
   $('#lBlack').innerHTML = d.blacklist.length ? `<ul class="wl2">${d.blacklist.map((a) => row(a, '', `<button class="link small" data-unblack="${esc(a)}">Retirer</button>`)).join('')}</ul>` : '<p class="muted small">Vide.</p>';
 }
 

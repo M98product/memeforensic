@@ -276,3 +276,6 @@ tr.dim td{opacity:.55}
 .tbl.tr-l td{vertical-align:top}
 .tbl.tr-l td.arr{color:var(--t3);padding-left:0;padding-right:0}
 .tbl.tr-l tr.hl td{background:rgba(255,106,19,.06)}
+
+.tbl tr.hl td{background:rgba(255,106,19,.06)}
+.cont{margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
