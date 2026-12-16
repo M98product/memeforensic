@@ -25,7 +25,7 @@ function alertRow(a) {
   const main = a.mint ? `<a class="textlink" href="/app?q=${encodeURIComponent(a.mint)}">${esc(tokenName(a))}</a>` : '';
   return `<li class="al ${k[1]}${a.group ? ' group' : ''}"><span class="t">${when}</span><span class="k">${k[0]}</span>
     <div><b>${esc(short(a.wallet))}</b> ${a.kind === 'buy' ? `a acheté ${main} pour <b>${nf.format(a.sol)} SOL</b>` : a.kind === 'sell' ? `a vendu ${main} pour <b>${nf.format(a.sol)} SOL</b>` : `${a.kind === 'out' ? 'a envoyé' : 'a reçu'} <b>${nf.format(a.sol)} SOL</b>`}
-      ${a.qty ? `<small>${nfc.format(a.qty)} tokens · prix d'entrée ${a.price ? a.price.toExponential(3) : 'n/d'} SOL${a.source ? ` · ${esc(a.source)}` : ''}</small>` : ''}
+      ${a.qty ? `<small>${nfc.format(a.qty)} tokens · ${a.multi ? `montant total pour ${a.multi} tokens échangés dans la même transaction, prix par token inconnu` : `prix ${a.kind === 'buy' ? 'd\'entrée' : 'de vente'} ${a.price ? a.price.toExponential(3) : 'n/d'} SOL`}${a.source ? ` · ${esc(a.source)}` : ''}</small>` : ''}
       ${a.group ? `<em>${a.buyers} wallets surveillés ont acheté ce token dans l'heure</em>` : ''}</div>
     <a class="mono small" href="https://solscan.io/tx/${encodeURIComponent(a.sig)}" target="_blank" rel="noopener">${esc(short(a.sig, 4))}</a></li>`;
 }
@@ -50,9 +50,9 @@ function render() {
 
 async function load(first) {
   try { D = await api('ltfeed'); } catch (e) { log(`Lecture impossible : ${esc(e.message)}`, 'err'); return; }
-  const keys = new Set(D.alerts.map((a) => `${a.sig}:${a.wallet}`));
+  const keys = new Set(D.alerts.map((a) => `${a.sig}:${a.wallet}:${a.mint || ''}`));
   if (seen && 'Notification' in window && Notification.permission === 'granted') {
-    for (const a of D.alerts) if (!seen.has(`${a.sig}:${a.wallet}`) && (a.kind === 'buy' || a.group)) { try { new Notification(a.group ? `Achat groupé : ${tokenName(a)}` : `Achat : ${tokenName(a)}`, { body: `${short(a.wallet)} · ${nf.format(a.sol)} SOL`, icon: 'img/mark.svg' }); } catch { /* ignore */ } }
+    for (const a of D.alerts) if (!seen.has(`${a.sig}:${a.wallet}:${a.mint || ''}`) && (a.kind === 'buy' || a.group)) { try { new Notification(a.group ? `Achat groupé : ${tokenName(a)}` : `Achat : ${tokenName(a)}`, { body: `${short(a.wallet)} · ${nf.format(a.sol)} SOL`, icon: 'img/mark.svg' }); } catch { /* ignore */ } }
   }
   seen = keys;
   if (first) $('#fMin').value = D.cfg.minSol || 0;

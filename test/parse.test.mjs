@@ -273,5 +273,7 @@ test('webhook transaction → alerts: buy, sell, large transfer; unwatched walle
   assert.equal(alertsFromTx({ signature: 's4', accountData: [{ account: Wt, nativeBalanceChange: -1e9, tokenBalanceChanges: [] }] }, watched).length, 0, 'small transfer: no alert');
   assert.equal(alertsFromTx({ signature: 's5', transactionError: {}, accountData: [{ account: Wt, nativeBalanceChange: -25e9 }] }, watched).length, 0);
   assert.equal(alertsFromTx({ signature: 's6', accountData: [{ account: O, nativeBalanceChange: -25e9 }] }, watched).length, 0);
+  const multi = alertsFromTx({ signature: 's7', accountData: [{ account: Wt, nativeBalanceChange: -1e9, tokenBalanceChanges: [tb(Wt, M, 5000000), tb(Wt, 'MintY', 1)] }] }, watched);
+  assert.equal(multi.length, 2); assert.equal(multi[0].multi, 2); assert.equal(multi[0].price, null, 'price per token unknown: not invented');
   assert.equal(hookSecret({ HELIUS_API_KEY: 'k' }).length, 64); assert.equal(hookSecret({ WEBHOOK_SECRET: 'x' }), 'x');
 });
