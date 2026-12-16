@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=13">
-<link rel="stylesheet" href="css/site.css?v=13">
+<link rel="stylesheet" href="css/base.css?v=14">
+<link rel="stylesheet" href="css/site.css?v=14">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -42,6 +42,7 @@
     <h4>Comprendre</h4>
     <a href="#preuves">Catégories de preuves</a>
     <a href="#rug">Alerte « possible rug »</a>
+    <a href="#age">Wallets récents</a>
     <a href="#lien">Lien entre tokens</a>
     <a href="#smart">Smart Wallets et Live</a>
     <a href="#detections">Détections automatiques</a>
@@ -141,6 +142,13 @@
       <h2><span class="n">+</span>Groupe du créateur et alerte « possible rug »</h2>
       <p>Pour un token, MemeForensic reconstitue le <strong>groupe du créateur</strong> : le wallet qui l'a financé et la chaîne de financement au-dessus (2 niveaux en Standard, 4 en Approfondie), les wallets que le créateur a financés (au moins 0,2 SOL par transaction : les petits paiements répétés sont des frais ou des pourboires), ceux qui ont reçu le token directement de lui, et les gros holders dont le premier financement vient d'un membre du groupe. L'historique de ces wallets est lu pour retrouver <strong>les autres tokens qu'ils ont créés</strong>.</p>
       <p>Si le groupe détient 20 % du token ou plus (ou 30 % de ce qui n'est pas dans un pool), une alerte rouge « Attention : possible rug » s'affiche avec le pourcentage et le nombre de wallets liés ; à partir de 8 %, une alerte orange. Chaque lien a sa transaction de preuve. C'est un indice : un lien financier ne prouve pas que les wallets appartiennent à la même personne.</p>
+    </section>
+
+    <section id="age">
+      <h2><span class="n">+</span>Wallets de moins de 7 jours</h2>
+      <p>Avec une clé Helius, l'enquête part du wallet qui a créé le token et suit, niveau après niveau, chaque wallet relié par un transfert réel : premier financement, SOL envoyé ou reçu (0,2 SOL ou plus par transaction), transfert direct de tokens. Pour chacun, la date de la première transaction est lue (1 crédit).</p>
+      <p><strong>Un wallet est compté s'il a moins de 7 jours</strong> : sa première transaction date de moins de 7 jours avant la création du token analysé, ou d'après (pour un wallet analysé seul : moins de 7 jours avant l'enquête). Ces wallets sont analysés en entier et leurs propres liens sont suivis à leur tour, jusqu'à ce qu'il n'en reste plus ou que la limite de la profondeur soit atteinte (15 wallets sur 4 niveaux en Standard, 50 sur 8 en Approfondie). Quand la limite est atteinte, l'étape l'indique avec le nombre de wallets non explorés.</p>
+      <p>Les wallets plus anciens, ou dont l'âge n'a pas pu être établi, restent visibles mais ne sont ni suivis ni comptés : ils sortent du pourcentage du groupe du créateur et, par défaut, de Related Tokens. Le créateur lui-même est toujours compté, quel que soit son âge.</p>
     </section>
 
     <section id="lien">
@@ -292,7 +300,7 @@ npm test                 # tests du décodeur</code></pre>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=13" type="module"></script>
-<script src="js/docs.js?v=13" type="module"></script>
+<script src="js/common.js?v=14" type="module"></script>
+<script src="js/docs.js?v=14" type="module"></script>
 </body>
 </html>

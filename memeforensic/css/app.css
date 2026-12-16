@@ -242,3 +242,7 @@ body.has-inv .recent{display:none}
 .tbl.rel td{white-space:normal;vertical-align:top}
 .tbl.rel td.why{min-width:280px;max-width:420px;font-size:12.5px;color:var(--t2)}
 .tbl.rel td.why ol{list-style:decimal;padding-left:16px;display:grid;gap:3px}
+
+.pill.age-f{border-color:var(--or);color:var(--or2)}
+.pill.age-o,.pill.age-u{color:var(--t3)}
+tr.dim td{opacity:.55}
