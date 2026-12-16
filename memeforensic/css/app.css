@@ -216,3 +216,13 @@ body.has-inv .recent{display:none}
 
 .box .tbl td{white-space:normal;word-break:break-word}
 .lim-b{margin-bottom:12px;padding:12px 14px}.lim-b p{font-size:13px}
+
+.alert.rug{margin-bottom:12px;padding:14px 16px;border-left-width:3px}
+.alert.rug.high{border-color:rgba(248,113,113,.55);background:rgba(248,113,113,.07)}
+.alert.rug.high b{color:var(--err)}
+.alert.rug.mid{border-color:rgba(255,106,19,.5);background:var(--or-soft)}
+.alert.rug.mid b{color:var(--or2)}
+.alert.rug p{color:var(--text);font-size:14px}.alert.rug p.small{color:var(--t2);font-size:12.5px}
+.rug-badge{display:inline-block;margin-left:10px;padding:2px 9px;border-radius:5px;background:rgba(248,113,113,.16);color:var(--err);font-size:12px;font-weight:600;letter-spacing:0;vertical-align:middle}
+.tbl-wrap.in{margin:10px 0 0;border-radius:6px}
+.box .tbl-wrap.in .tbl td,.box .tbl-wrap.in .tbl th{padding-left:10px}

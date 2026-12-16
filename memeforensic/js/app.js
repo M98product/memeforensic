@@ -47,8 +47,8 @@ const isDust = (tr) => (tr.asset === 'SOL' && tr.amount <= DUST) || ((tr.asset =
 // ---------------------------------------------------------------- settings
 const DEPTH = {
   quick: { name: 'Rapide', originPages: 4, walletTx: 50, creatorTx: 100, cascade: 0, cascadeTx: 0, walletOrigin: 2 },
-  standard: { name: 'Standard', originPages: 20, walletTx: 100, creatorTx: 300, cascade: 3, cascadeTx: 50, walletOrigin: 5 },
-  deep: { name: 'Approfondie', originPages: 100, walletTx: 200, creatorTx: 1000, cascade: 6, cascadeTx: 100, walletOrigin: 20 },
+  standard: { name: 'Standard', originPages: 20, walletTx: 100, creatorTx: 300, cascade: 3, cascadeTx: 200, walletOrigin: 5, chain: 2, holders: 12 },
+  deep: { name: 'Approfondie', originPages: 100, walletTx: 200, creatorTx: 1000, cascade: 6, cascadeTx: 400, walletOrigin: 20, chain: 4, holders: 20 },
 };
 
 // ---------------------------------------------------------------- state
@@ -365,6 +365,7 @@ async function runToken(mint, run) {
     if (ma && ma !== creator && S.det && W(ma)) role(ma, 'Mint authority actuelle');
   }
   await cascade(creator, run);
+  await holdersFunding(run);
   await finalizeTokens(run);
 }
 
@@ -407,19 +408,48 @@ async function runSignature(sig, run) {
 // Wallets connected to the main one, analyzed more lightly.
 async function cascade(main, run) {
   if (!main || !S.depth.cascade) return;
-  const w = W(main);
-  const cands = [];
-  if (w.origin && w.origin.funder) cands.push(w.origin.funder.funder);
-  for (const c of counterparties(main)) if (!cands.includes(c.addr)) cands.push(c.addr);
-  try { await classifyAddrs(cands.slice(0, 60), run); } catch (e) { if (e instanceof Cancelled) throw e; }
-  const pick = cands.filter((a) => a !== main && a !== S.target && !labelKind(a) && !isProgramish(a) && !(W(a).analyzed)).slice(0, S.depth.cascade);
-  if (!pick.length) return;
-  step('Wallets liés à analyser').done(`${pick.length} wallet${pick.length > 1 ? 's' : ''} choisi${pick.length > 1 ? 's' : ''} : financeur initial et plus gros échanges en SOL`);
-  for (const a of pick) {
-    alive(run);
-    const cheapOrigin = window.__mfStatus && window.__mfStatus.helius;
-    await analyzeWallet(a, { tx: S.depth.cascadeTx, origin: S.depth === DEPTH.deep || cheapOrigin ? 3 : 0, run, label: `Lié ${short(a)}` });
+  const helius = window.__mfStatus && window.__mfStatus.helius;
+  const opts = (label) => ({ tx: S.depth.cascadeTx, origin: S.depth === DEPTH.deep || helius ? 3 : 0, run, label });
+  const usable = (a) => a && a !== main && a !== S.target && !labelKind(a) && !isProgramish(a);
+  // 1. the funding chain above the main wallet: who funded it, who funded that wallet…
+  let cur = main;
+  for (let lvl = 1; lvl <= (S.depth.chain || 1); lvl++) {
+    const f = S.W.get(cur) && S.W.get(cur).origin && S.W.get(cur).origin.funder;
+    if (!f || f.partial) break;
+    try { await classifyAddrs([f.funder], run); } catch (e) { if (e instanceof Cancelled) throw e; }
+    if (!usable(f.funder)) break;
+    role(f.funder, lvl === 1 ? 'Financeur initial' : 'Chaîne de financement');
+    if (!W(f.funder).analyzed) { alive(run); await analyzeWallet(f.funder, opts(`Financeur niveau ${lvl} ${short(f.funder)}`)); }
+    cur = f.funder;
   }
+  // 2. wallets the main wallet sent SOL to (most likely its own wallets), then its other big counterparties
+  const cps = counterparties(main);
+  const cands = [...cps.filter((c) => c.out >= 0.05).sort((x, y) => y.out - x.out), ...cps.filter((c) => c.out < 0.05)].map((c) => c.addr);
+  try { await classifyAddrs(cands.slice(0, 60), run); } catch (e) { if (e instanceof Cancelled) throw e; }
+  const pick = cands.filter((a) => usable(a) && S.kinds[a] && S.kinds[a].kind === 'wallet' && !W(a).analyzed).slice(0, S.depth.cascade);
+  if (!pick.length) return;
+  step('Wallets liés à analyser').done(`${pick.length} wallet${pick.length > 1 ? 's' : ''} : ceux que l'adresse a financés, puis ses plus gros échanges en SOL`);
+  for (const a of pick) { alive(run); await analyzeWallet(a, opts(`Lié ${short(a)}`)); }
+}
+
+// First funding of the biggest holders: shows which holders are tied to the creator (≈ 11 credits each, cached).
+async function holdersFunding(run) {
+  const n = S.depth.holders || 0;
+  if (!n || !S.token || !(window.__mfStatus && window.__mfStatus.helius)) return;
+  const hs = S.token.holders.filter((h) => h.owner && h.ownerKind === 'wallet' && !(S.W.get(h.owner) && S.W.get(h.owner).origin)).slice(0, n);
+  if (!hs.length) return;
+  const st = step(`Premier financement des ${hs.length} plus gros holders`);
+  let done = 0, found = 0;
+  const queue = [...hs];
+  await Promise.all([0, 1, 2].map(async () => {
+    while (queue.length) {
+      const h = queue.shift();
+      try { const o = await walletOrigin(h.owner, 0, run, null); W(h.owner).origin = o; if (o.funder) found++; }
+      catch (e) { if (e instanceof Cancelled) throw e; }
+      done++; st.update(`${done}/${hs.length}`);
+    }
+  }));
+  st.done(`${found} financement${found > 1 ? 's' : ''} identifié${found > 1 ? 's' : ''} sur ${hs.length} holders`);
 }
 
 async function finalizeTokens(run) {
@@ -625,8 +655,74 @@ function fanouts_() {
   return out.sort((a, b) => b.to.length - a.to.length);
 }
 
+// The creator's group: wallets tied to the creator by funding or direct transfers, and what they hold of the token.
+// These are on-chain links, not proof of common ownership.
+function devCluster() { return memo('dev', devCluster_); }
+function devCluster_() {
+  const c = S.mode === 'token' && S.creation && S.creation.feePayer;
+  if (!c || !S.token) return null;
+  const M = new Map();
+  const add = (a, why, sig) => {
+    if (!a || a === S.target || labelKind(a) || isProgramish(a)) return;
+    const m = M.get(a) || { addr: a, why: [], sigs: [] };
+    if (!m.why.includes(why)) m.why.push(why);
+    if (sig && !m.sigs.includes(sig)) m.sigs.push(sig);
+    M.set(a, m);
+  };
+  add(c, 'Créateur du token', S.creation.sig);
+  let cur = c;
+  for (let i = 0; i < 4; i++) {
+    const f = S.W.get(cur) && S.W.get(cur).origin && S.W.get(cur).origin.funder;
+    if (!f || f.partial || labelKind(f.funder)) break;
+    add(f.funder, i ? 'Chaîne de financement du créateur' : 'A financé le créateur', f.sig);
+    cur = f.funder;
+  }
+  const isWallet = (a) => S.kinds[a] && S.kinds[a].kind === 'wallet';
+  for (const e of edges()) {
+    if (e.from === c && e.sol >= 0.05 && isWallet(e.to)) add(e.to, `Financé par le créateur (${fmt(e.sol)} SOL)`, e.sigs[0]);
+    if (e.from === c && e.tokens[S.target] > 0 && (isWallet(e.to) || (S.token.holders.find((h) => h.owner === e.to) || {}).ownerKind === 'wallet')) add(e.to, 'A reçu le token directement du créateur', e.sigs[0]);
+    if (e.to === c && e.sol >= 0.05 && isWallet(e.from)) add(e.from, `A envoyé ${fmt(e.sol)} SOL au créateur`, e.sigs[0]);
+  }
+  for (let pass = 0; pass < 2; pass++) for (const w of S.W.values()) {
+    const f = w.origin && w.origin.funder;
+    if (f && !f.partial && M.has(f.funder) && w.addr !== c) add(w.addr, `Premier financement par ${short(f.funder)}, ${f.funder === c ? 'le créateur' : 'lié au créateur'}`, f.sig);
+  }
+  const supply = S.token.supply || 0;
+  const held = new Map(S.token.holders.filter((h) => h.owner).map((h) => [h.owner, h.share || 0]));
+  const shareOf = (a) => {
+    if (held.has(a)) return held.get(a);
+    const w = S.W.get(a); const h = w && w.info && w.info.holdings.find((x) => x.mint === S.target);
+    return h && supply ? h.amount / supply : 0;
+  };
+  const members = [...M.values()].map((m) => ({ ...m, share: shareOf(m.addr), creator: m.addr === c })).sort((x, y) => y.share - x.share || y.creator - x.creator);
+  const total = members.reduce((a, m) => a + m.share, 0);
+  const pools = S.token.holders.filter((h) => h.ownerKind === 'programme').reduce((a, h) => a + (h.share || 0), 0);
+  const circ = pools < 0.98 ? total / (1 - pools) : null;
+  const holding = members.filter((m) => m.share > 0);
+  const level = total >= 0.2 || (circ != null && circ >= 0.3 && total >= 0.03) ? 'high' : total >= 0.08 || (circ != null && circ >= 0.15 && total >= 0.02) ? 'mid' : 'low';
+  const checked = S.token.holders.filter((h) => h.ownerKind === 'wallet' && S.W.get(h.owner) && S.W.get(h.owner).origin).length;
+  return { creator: c, members, total, circ, pools, holding, linked: members.length - 1, level, checked, wallets: S.token.holders.filter((h) => h.ownerKind === 'wallet').length };
+}
+const pct1 = (x) => `${(x * 100).toFixed(x < 0.1 ? 1 : 0)} %`;
+function rugBanner() {
+  const d = devCluster();
+  if (!d || d.level === 'low') return '';
+  const others = d.holding.filter((m) => !m.creator).length;
+  return `<div class="alert rug ${d.level}"><b>${d.level === 'high' ? 'Attention : possible rug' : 'À surveiller : concentration autour du créateur'}</b>
+    <p>Le créateur${others ? ` et ${others} wallet${others > 1 ? 's' : ''} lié${others > 1 ? 's' : ''}` : ''} détien${others ? 'nent' : 't'} <strong>${pct1(d.total)}</strong> du token${d.circ != null && d.pools > 0.05 ? ` (<strong>${pct1(d.circ)}</strong> de ce qui n'est pas dans un pool)` : ''}. ${d.linked} wallet${d.linked > 1 ? 's sont liés' : ' est lié'} au créateur par un financement ou un transfert direct.</p>
+    <p class="small">C'est un indice tiré des transactions, pas une preuve : un lien financier ne prouve pas que ces wallets appartiennent à la même personne. Le détail et les preuves sont dans « Groupe du créateur » ci-dessous.</p></div>`;
+}
+function clusterBox() {
+  const d = devCluster();
+  if (!d) return '';
+  return `<section class="box"><h3>Groupe du créateur <span class="muted">${d.members.length} adresse${d.members.length > 1 ? 's' : ''} · ${pct1(d.total)} du token</span></h3>
+  <p class="muted small">Wallets reliés au créateur par un premier financement, un envoi de SOL ou un transfert direct du token. ${d.checked} des ${d.wallets} plus gros holders ont eu leur premier financement vérifié.</p>
+  <div class="tbl-wrap in"><table class="tbl"><thead><tr><th>Adresse</th><th>Lien observé</th><th class="r">Part du token</th><th>Preuve</th></tr></thead><tbody>${d.members.map((m) => `<tr><td>${addr(m.addr)}</td><td>${m.why.map((w) => `<span class="pill">${esc(w)}</span>`).join(' ')}</td><td class="r ${m.share >= 0.05 ? 'neg' : ''}">${m.share > 0 ? pct1(m.share) : '—'}</td><td>${m.sigs.slice(0, 2).map((x) => sigLink(x, 4)).join(' ') || '—'}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+
 function risks() {
   const R = [];
+  { const d = devCluster(); if (d && d.level !== 'low') R.push({ lvl: d.level, text: `${d.level === 'high' ? 'Possible rug : le' : 'Le'} créateur et les wallets qui lui sont liés détiennent ${pct1(d.total)} du token${d.circ != null && d.pools > 0.05 ? ` (${pct1(d.circ)} hors pools)` : ''}.` }); }
   for (const f of fanouts()) R.push({ lvl: f.to.length >= 5 ? 'high' : 'mid', text: `${short(f.from)} a envoyé exactement ${fmt(f.amount)} SOL à ${f.to.length} wallets différents. Ce schéma sert souvent à préparer des wallets d'achat ; il montre une source commune, pas qui contrôle ces wallets.` });
   const t = S.token;
   if (t) {
@@ -709,6 +805,7 @@ function renderHead() {
   if (S.token) { title = `${esc(nm(S.token.name || 'Token sans nom', 40))}${S.token.symbol ? ` <span class="muted">${esc(nm(S.token.symbol, 14))}</span>` : ''}`; sub = 'Token Solana'; }
   else if (d && d.type === 'exchange') { title = esc(d.label.name); sub = `Exchange · ${esc(d.label.role)}`; }
   else if (d) sub = esc(typeLabel(d));
+  { const dc = S.token ? devCluster() : null; if (dc && dc.level === 'high') title += ' <span class="rug-badge">Possible rug</span>'; }
   const watchable = S.target && S.mode !== 'signature';
   const watched = watchable && getWatch().some((w) => w.address === S.target);
   $('#invHead').innerHTML = `<div class="ih-l">${S.token && S.token.image ? `<img class="tok-img" src="${esc(S.token.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<div><h2>${title}</h2>
@@ -761,12 +858,13 @@ function overview() {
   const T = S.token;
   const st = window.__mfStatus;
   const lim = st && st.onlyPublic ? `<div class="alert warn lim-b"><b>Mode gratuit : historique limité</b><p>Le RPC public utilisé ne garde que les transactions depuis le ${st.historyFrom ? fDT(st.historyFrom) : 'dernier jour ou deux'}, et ne donne pas la liste des holders. Les résultats ci-dessous sont réels mais incomplets pour les adresses plus anciennes. L'administrateur du site peut lever cette limite avec une clé Helius gratuite.</p></div>` : '';
-  return `${lim}<div class="cards">${cards.join('')}</div>
+  return `${lim}${rugBanner()}<div class="cards">${cards.join('')}</div>
   <div class="two">
     <section class="box"><h3>Principaux constats</h3>${R.length ? `<ul class="risks">${R.map((r) => `<li class="r-${r.lvl}">${esc(r.text)}</li>`).join('')}</ul>` : `<p class="muted">${running() ? 'En attente des données…' : 'Aucun constat particulier dans les données analysées.'}</p>`}
       <p class="muted small">Faits tirés des transactions lues. Ce ne sont pas des accusations : un constat se vérifie avec les preuves (onglet Evidence).</p></section>
     ${T ? tokenBox(T) : walletBox()}
   </div>
+  ${clusterBox()}
   ${coverage()}`;
 }
 function card(k, v, sub, tab) {
@@ -904,15 +1002,24 @@ function wallets() {
 }
 
 // ---------------- Related tokens
+// Why the wallet that created a related token appears in this investigation.
+function linkWhy(a) {
+  const main = S.mode === 'token' ? (S.creation && S.creation.feePayer) : S.target;
+  if (a === main) return `<span class="pill">${S.mode === 'token' ? 'Même créateur' : 'Adresse analysée'}</span>`;
+  const d = S.mode === 'token' ? devCluster() : null;
+  const m = d && d.members.find((x) => x.addr === a);
+  const roles = m ? m.why : [...(S.W.get(a) ? S.W.get(a).roles : [])];
+  return `${addr(a)}<div>${roles.slice(0, 2).map((w) => `<span class="pill">${esc(w)}</span>`).join(' ') || '<span class="muted small">contrepartie analysée</span>'}</div>`;
+}
 function relatedTokens() {
   const R = [...S.related.values()].sort((a, b) => (b.time || 0) - (a.time || 0));
   const scanned = [...S.W.values()].filter((w) => w.analyzed);
   const intro = `Tokens initialisés dans des transactions signées par les wallets analysés (${scanned.map((w) => `${short(w.addr)} : ${w.scanned} tx${w.histDone ? ', complet' : w.histLimited ? ', historique limité' : ''}`).join(' · ') || 'aucun wallet analysé'}).${window.__mfStatus && window.__mfStatus.historyFrom ? ` Fournisseur limité aux transactions depuis le ${fDT(window.__mfStatus.historyFrom)} : les tokens plus anciens n'apparaissent pas.` : ''}`;
   if (!R.length) return `${sectionHead('Related Tokens', intro)}${empty(running() ? 'Recherche des autres tokens créés…' : 'Aucun autre token créé dans les transactions analysées. Augmentez la profondeur ou analysez d\'autres wallets pour élargir la recherche.')}`;
   return `${sectionHead('Related Tokens', intro, 'tokens')}
-  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Token</th><th>Mint address</th><th>Créé le</th><th>Initialisateur</th><th>Wallet associé</th><th>Plateforme</th><th>Transaction</th><th></th></tr></thead><tbody>${R.map((r) => {
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Token</th><th>Mint address</th><th>Créé le</th><th>Initialisateur</th><th>Lien avec l'adresse analysée</th><th>Plateforme</th><th>Transaction</th><th></th></tr></thead><tbody>${R.map((r) => {
     const m = S.meta[r.mint] || {};
-    return `<tr><td><b title="${esc(m.name || '')}">${m.name ? esc(nm(m.name)) : '<span class="muted">Nom inconnu</span>'}</b> <span class="muted">${esc(nm(m.symbol || '', 12))}</span></td><td>${addr(r.mint, { inv: false })}</td><td>${fDT(r.time)}</td><td>${addr(r.feePayer)}</td><td>${addr(r.creator)}</td><td class="muted">${esc(r.launchpad || '—')}</td><td>${sigLink(r.sig)}</td>
+    return `<tr><td><b title="${esc(m.name || '')}">${m.name ? esc(nm(m.name)) : '<span class="muted">Nom inconnu</span>'}</b> <span class="muted">${esc(nm(m.symbol || '', 12))}</span></td><td>${addr(r.mint, { inv: false })}</td><td>${fDT(r.time)}</td><td>${addr(r.feePayer)}</td><td>${linkWhy(r.creator)}</td><td class="muted">${esc(r.launchpad || '—')}</td><td>${sigLink(r.sig)}</td>
     <td><button class="btn ghost sm" data-inv="${r.mint}">Investiguer</button></td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
