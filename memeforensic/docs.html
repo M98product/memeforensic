@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=15">
-<link rel="stylesheet" href="css/site.css?v=15">
+<link rel="stylesheet" href="css/base.css?v=16">
+<link rel="stylesheet" href="css/site.css?v=16">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -154,6 +154,7 @@
     <section id="lien">
       <h2><span class="n">+</span>Related Tokens : force du lien avec le créateur</h2>
       <p>L'enquête explore autour du créateur : sa chaîne de financement (3 niveaux en Standard, 6 en Approfondie), les wallets qu'il a financés, ceux avec lesquels il a échangé des tokens directement, et les wallets « frères » financés par les mêmes sources. L'historique de chacun est lu pour y trouver les tokens qu'il a créés.</p>
+      <p>Le lien repose uniquement sur des transactions remontées depuis le créateur, jamais sur la détention ou le partage d'un token. Le token analysé n'apparaît pas dans la liste ; un autre token du même nom est signalé « même nom, autre token ». Par défaut sont affichés les tokens créés par le créateur, par les wallets de sa chaîne de financement (ses possibles adresses précédentes, quel que soit leur âge) et par les wallets liés de moins de 7 jours, avec un lien de 60 % ou plus.</p>
       <p>Chaque token reçoit un <strong>pourcentage de lien</strong> entre le wallet qui l'a créé et le créateur analysé :</p>
       <div class="tbl-wrap"><table>
         <thead><tr><th>Lien observé</th><th>Poids</th></tr></thead>
@@ -161,9 +162,7 @@
           <tr><td>Même wallet créateur</td><td>100 %</td></tr>
           <tr><td>Premier financement de l'un par l'autre</td><td>88 %</td></tr>
           <tr><td>Transferts de SOL répétés (3 ou plus) ou dans les deux sens</td><td>75 %</td></tr>
-          <tr><td>Transfert direct de tokens, sans DEX</td><td>70 %</td></tr>
           <tr><td>Transfert de SOL simple (0,2 SOL ou plus par transaction)</td><td>65 %</td></tr>
-          <tr><td>Le créateur a lui-même échangé ce token</td><td>+8 points</td></tr>
           <tr><td>Source qui finance plus de 15 wallets</td><td>poids divisé par 2</td></tr>
         </tbody>
       </table></div>
@@ -300,7 +299,7 @@ npm test                 # tests du décodeur</code></pre>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=15" type="module"></script>
-<script src="js/docs.js?v=15" type="module"></script>
+<script src="js/common.js?v=16" type="module"></script>
+<script src="js/docs.js?v=16" type="module"></script>
 </body>
 </html>
