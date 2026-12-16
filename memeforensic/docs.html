@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Documentation — MemeForensic</title>
+<meta name="description" content="Comment utiliser MemeForensic : types d'adresses, lecture d'une enquête, catégories de preuves, limites, clés API et API.">
+<meta name="theme-color" content="#0b0b0c">
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/base.css?v=3">
+<link rel="stylesheet" href="css/site.css?v=3">
+</head>
+<body class="docs-page">
+<a class="skip" href="#main">Aller au contenu</a>
+<header class="bar">
+  <a class="logo" href="/" aria-label="MemeForensic, accueil"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6.5 23.5 11.2 9.5l4.8 9 4.8-9 4.7 14" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="6.5" cy="23.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="11.2" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="18.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="20.8" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="25.5" cy="23.5" r="3.3" fill="#ff6a13"/></svg><b>meme</b><span>forensic</span></a>
+  <nav class="nav" id="nav" aria-label="Navigation principale">
+    <a href="/">Présentation</a>
+    <a href="/app">Application</a>
+    <a href="/docs" aria-current="page">Documentation</a>
+  </nav>
+  <div class="bar-r">
+    <span class="prov" id="prov" hidden></span>
+    <a class="btn primary sm hide-sm" href="/app">Ouvrir l'app <span class="arr">→</span></a>
+    <button class="menu-btn" id="menuBtn" aria-label="Menu" aria-expanded="false" aria-controls="nav"><span></span></button>
+  </div>
+</header>
+
+<main id="main" class="wrap docs">
+  <aside class="toc" aria-label="Sommaire">
+    <h4>Utiliser</h4>
+    <a href="#demarrer">Démarrer</a>
+    <a href="#types">Ce que vous pouvez coller</a>
+    <a href="#onglets">Lire une enquête</a>
+    <a href="#profondeur">Profondeur</a>
+    <a href="#surveillance">Watchlist</a>
+    <h4>Comprendre</h4>
+    <a href="#preuves">Catégories de preuves</a>
+    <a href="#detections">Détections automatiques</a>
+    <a href="#limites">Limites connues</a>
+    <h4>Installer</h4>
+    <a href="#cles">Clés API</a>
+    <a href="#lancer">Lancer le projet</a>
+    <a href="#api">API</a>
+    <a href="#securite">Sécurité</a>
+  </aside>
+
+  <article class="doc">
+    <header class="doc-head">
+      <p class="kicker">Documentation</p>
+      <h1>Tout ce qu'il faut pour mener une enquête, et savoir jusqu'où la croire.</h1>
+      <p>MemeForensic lit la blockchain Solana. Il ne devine rien : ce qu'il affiche vient d'une transaction que vous pouvez ouvrir, et ce qu'il ne peut pas voir est indiqué comme tel.</p>
+    </header>
+
+    <section id="demarrer">
+      <h2><span class="n">01</span>Démarrer</h2>
+      <ol class="dl">
+        <li>Ouvrez <a href="/app">l'application</a>.</li>
+        <li>Collez un CA de token, une adresse de wallet ou une signature de transaction. Le type est reconnu pendant que vous tapez.</li>
+        <li>Cliquez <strong>Analyze</strong> (ou appuyez sur Entrée).</li>
+        <li>Suivez les étapes : chacune correspond à une requête réellement exécutée. Les premiers résultats s'affichent avant la fin.</li>
+        <li>Ouvrez les onglets pour le détail, et l'onglet <strong>Evidence</strong> pour les preuves.</li>
+      </ol>
+      <div class="callout"><p>Chaque adresse affichée a deux boutons : copier, et loupe pour lancer une nouvelle enquête sur elle. Chaque signature ouvre la transaction sur Solscan.</p></div>
+    </section>
+
+    <section id="types">
+      <h2><span class="n">02</span>Ce que vous pouvez coller</h2>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Entrée</th><th>Ce que fait MemeForensic</th></tr></thead>
+        <tbody>
+          <tr><td>CA de token (mint)</td><td>Fiche du token, transaction de création, initialisateur, premiers acheteurs, puis analyse du créateur et des wallets liés.</td></tr>
+          <tr><td>Wallet</td><td>Solde, tokens détenus, plus ancien financement visible, historique, tokens créés, wallets liés.</td></tr>
+          <tr><td>Signature</td><td>Détail de la transaction : signataires, frais, programmes, transferts, tokens créés.</td></tr>
+          <tr><td>Compte de token</td><td>Redirige vers le wallet qui le possède.</td></tr>
+          <tr><td>Adresse d'exchange connue</td><td>Signalée comme telle : son activité ne décrit pas une personne.</td></tr>
+          <tr><td>Programme ou compte de programme</td><td>Pool, bonding curve, coffre : activité récente, sans analyse « wallet ».</td></tr>
+          <tr><td>Adresse EVM, Bitcoin</td><td>Reconnue, mais pas encore prise en charge.</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section id="onglets">
+      <h2><span class="n">03</span>Lire une enquête</h2>
+      <h3>Overview</h3>
+      <p>Le résumé : token et créateur identifiés, nombre de wallets associés, transactions lues, autres tokens trouvés, exchanges, et les principaux constats. Le bloc « Couverture et limites » dit exactement ce qui a été lu.</p>
+      <h3>Transactions</h3>
+      <p>Une ligne par transaction : type (création, achat, vente, transfert…), source, destination, montant principal, frais, signature. « +n » ouvre tous les mouvements de la transaction. Les transactions échouées sont masquées par défaut.</p>
+      <h3>Wallets</h3>
+      <p>Chaque adresse découverte, avec la raison de sa présence : créateur, financeur, premier acheteur, top holder, contrepartie, relation indirecte, financement commun. Les pools et bonding curves sont retirés : ce sont des programmes, pas des personnes.</p>
+      <h3>Related Tokens</h3>
+      <p>Les tokens initialisés dans des transactions signées par les wallets analysés. La recherche ne porte que sur les transactions lues : un historique partiel peut en manquer.</p>
+      <h3>Connections</h3>
+      <p>Les transferts directs, regroupés par sens, avec un graphe. La poussière (montants infimes envoyés en masse) est exclue.</p>
+      <h3>Exchanges</h3>
+      <p>Dépôts et retraits vers des adresses d'exchanges connues. Au-delà d'un dépôt, la blockchain ne dit plus à quel client appartiennent les fonds : c'est un point de rupture.</p>
+      <h3>Deep Trace</h3>
+      <ul class="dl">
+        <li><strong>Remonter l'origine</strong> : premier financeur, puis son propre financeur, jusqu'à un exchange ou la limite d'historique.</li>
+        <li><strong>Suivre les sorties</strong> : plus gros envois de SOL vers des wallets, sur plusieurs sauts.</li>
+        <li><strong>Chemin vers une adresse</strong> : cherche une suite de transferts dans les données déjà récupérées.</li>
+      </ul>
+      <h3>Evidence</h3>
+      <p>Toutes les relations, classées du fait à l'hypothèse, avec leurs signatures. Exportable en CSV, comme chaque onglet.</p>
+    </section>
+
+    <section id="profondeur">
+      <h2><span class="n">04</span>Profondeur</h2>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Réglage</th><th>Historique du créateur</th><th>Wallets liés analysés</th><th>Recherche de la création</th></tr></thead>
+        <tbody>
+          <tr><td>Rapide</td><td>100 transactions</td><td>aucun</td><td>4 000 signatures</td></tr>
+          <tr><td>Standard</td><td>300 transactions</td><td>3 (50 tx chacun)</td><td>20 000 signatures</td></tr>
+          <tr><td>Approfondie</td><td>1 000 transactions</td><td>6 (100 tx chacun)</td><td>100 000 signatures</td></tr>
+        </tbody>
+      </table></div>
+      <p>Plus c'est profond, plus c'est long : quelques secondes en Rapide, une à plusieurs minutes en Approfondie.</p>
+    </section>
+
+    <section id="surveillance">
+      <h2><span class="n">05</span>Watchlist</h2>
+      <p>Le bouton <strong>Surveiller</strong> ajoute l'adresse analysée (10 maximum). Tant que la page est ouverte, chaque adresse est vérifiée toutes les 30 secondes. Une alerte n'apparaît que pour une transaction réellement détectée :</p>
+      <ul class="dl">
+        <li>achat, vente, nouveau token créé ;</li>
+        <li>transfert important (seuil en SOL réglable) ;</li>
+        <li>première interaction avec une nouvelle adresse ;</li>
+        <li>activité inhabituelle (10 transactions ou plus entre deux vérifications).</li>
+      </ul>
+      <div class="callout warn"><p>La surveillance s'arrête quand la page est fermée. Une surveillance permanente côté serveur n'est pas encore disponible.</p></div>
+    </section>
+
+    <section id="preuves">
+      <h2><span class="n">06</span>Catégories de preuves</h2>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Catégorie</th><th>Signification</th><th>Exemple</th></tr></thead>
+        <tbody>
+          <tr><td><span class="cat-row" style="background:rgba(74,222,128,.14);color:#4ade80">Transaction vérifiée</span></td><td>Lu directement dans une transaction.</td><td>Ce wallet a signé la création du token.</td></tr>
+          <tr><td><span class="cat-row" style="background:rgba(255,106,19,.12);color:#ff8a3d">Relation directe</span></td><td>Transfert entre deux adresses.</td><td>A a envoyé 2 SOL à B.</td></tr>
+          <tr><td><span class="cat-row" style="background:rgba(147,164,189,.16);color:#93a4bd">Financement commun</span></td><td>Même source de fonds.</td><td>A et B ont reçu leur premier SOL de la même adresse.</td></tr>
+          <tr><td><span class="cat-row" style="background:rgba(255,154,77,.08);color:#e9a974">Relation indirecte</span></td><td>Lien via une adresse intermédiaire.</td><td>C a reçu des fonds d'une adresse liée à A.</td></tr>
+          <tr><td><span class="cat-row" style="background:rgba(251,191,36,.12);color:#fbbf24">Correspondance probable</span></td><td>Montants et horaires proches : hypothèse.</td><td>Dépôt de 10 SOL, retrait de 9,98 SOL 2 h plus tard.</td></tr>
+          <tr><td><span class="cat-row" style="background:#1f1f23;color:#a0a0a8">Hypothèse</span></td><td>Déduction non vérifiée.</td><td>Adresse imitée : empoisonnement probable.</td></tr>
+          <tr><td><span class="cat-row" style="background:#1f1f23;color:#6e6e76">Non concluant</span></td><td>Présent, mais sans portée.</td><td>Deux wallets financés par le même exchange.</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout"><p>Aucune catégorie ne prouve à elle seule que deux wallets appartiennent à la même personne. Une source de fonds commune reste une source de fonds commune.</p></div>
+    </section>
+
+    <section id="detections">
+      <h2><span class="n">07</span>Détections automatiques</h2>
+      <ul class="dl">
+        <li><strong>Poussière</strong> : les envois de 0,001 SOL ou moins (et de moins de 0,01 USDC/USDT) sont ignorés comme relations et comme financement.</li>
+        <li><strong>Adresses imitées</strong> : une adresse qui n'envoie que de la poussière et partage les 4 premiers caractères et la fin d'une vraie contrepartie est signalée (empoisonnement d'adresse).</li>
+        <li><strong>Même montant à plusieurs wallets</strong> : un wallet analysé qui envoie exactement le même montant de SOL à 3 wallets vérifiés ou plus.</li>
+        <li><strong>Comptes temporaires</strong> : les comptes wSOL créés et refermés dans une même transaction sont rattachés à leur propriétaire, pour ne pas inventer de destinataires.</li>
+        <li><strong>Autorités</strong> : mint authority et freeze authority encore actives.</li>
+        <li><strong>Concentration</strong> : part de la supply détenue par les 10 plus gros wallets (hors pools).</li>
+        <li><strong>Ventes du créateur</strong> dans les transactions lues.</li>
+      </ul>
+    </section>
+
+    <section id="limites">
+      <h2><span class="n">08</span>Limites connues</h2>
+      <ul class="dl">
+        <li><strong>Sans clé Helius</strong>, les RPC publics gratuits ne gardent qu'environ un jour et demi d'historique, et ne donnent pas la liste des holders. MemeForensic l'indique à chaque fois, et ne présente jamais un « premier financement » qu'il n'a pas pu voir.</li>
+        <li>Solana uniquement pour l'instant.</li>
+        <li>Bridges : le départ vers Wormhole ou deBridge est détecté, pas l'arrivée sur l'autre réseau.</li>
+        <li>Liste d'exchanges non exhaustive (12 hot wallets publics, dont 5 peu actifs depuis fin 2026).</li>
+        <li>Pas d'indexation continue de toute la blockchain : les données sont lues à la demande, puis mises en cache.</li>
+      </ul>
+    </section>
+
+    <section id="cles">
+      <h2><span class="n">09</span>Clés API</h2>
+      <p>À ajouter dans Vercel → Project → Settings → Environment Variables (ou dans un fichier <code>.env</code> en local). Elles restent côté serveur.</p>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Variable</th><th>Où l'obtenir</th><th>Ce qu'elle débloque</th></tr></thead>
+        <tbody>
+          <tr><td><code>HELIUS_API_KEY</code></td><td>dashboard.helius.dev (gratuit)</td><td>Historique complet, holders, analyses rapides. Recommandée.</td></tr>
+          <tr><td><code>SOLANA_RPC_URL</code></td><td>Tout RPC Solana mainnet</td><td>Fournisseur alternatif.</td></tr>
+          <tr><td><code>JUPITER_API_KEY</code></td><td>portal.jup.ag</td><td>Limites plus hautes pour les noms de tokens.</td></tr>
+          <tr><td><code>UPSTASH_REDIS_REST_URL</code><br><code>UPSTASH_REDIS_REST_TOKEN</code></td><td>console.upstash.com</td><td>Index persistant des transactions déjà lues.</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section id="lancer">
+      <h2><span class="n">10</span>Lancer le projet</h2>
+<pre><code>cp .env.example .env     # renseigner HELIUS_API_KEY
+npm run dev              # http://localhost:3000
+npm test                 # tests du décodeur</code></pre>
+      <p>Node 18 ou plus, aucune dépendance. En ligne, chaque push sur <code>main</code> est déployé par Vercel.</p>
+    </section>
+
+    <section id="api">
+      <h2><span class="n">11</span>API</h2>
+      <p>Toutes les routes sont en <code>GET</code> et renvoient <code>{ ok, data }</code> ou <code>{ ok: false, error: { code, message } }</code>.</p>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Route</th><th>Paramètres</th><th>Rôle</th></tr></thead>
+        <tbody>
+          <tr><td><code>/api/status</code></td><td>—</td><td>Fournisseurs actifs, limite d'historique.</td></tr>
+          <tr><td><code>/api/detect</code></td><td><code>q</code></td><td>Type et validité d'une entrée.</td></tr>
+          <tr><td><code>/api/token</code></td><td><code>mint</code></td><td>Fiche du token, autorités, holders.</td></tr>
+          <tr><td><code>/api/wallet</code></td><td><code>address</code></td><td>Solde et tokens détenus.</td></tr>
+          <tr><td><code>/api/history</code></td><td><code>address</code>, <code>before</code>, <code>limit</code></td><td>Transactions décodées, paginées.</td></tr>
+          <tr><td><code>/api/origin</code></td><td><code>address</code>, <code>before</code>, <code>pages</code></td><td>Remonte vers la première transaction visible.</td></tr>
+          <tr><td><code>/api/parse</code></td><td><code>sigs</code>, <code>focus</code></td><td>Décode jusqu'à 60 signatures.</td></tr>
+          <tr><td><code>/api/tokens</code></td><td><code>mints</code></td><td>Noms et symboles.</td></tr>
+          <tr><td><code>/api/kinds</code></td><td><code>addresses</code></td><td>Wallet, programme ou compte de programme.</td></tr>
+          <tr><td><code>/api/watch</code></td><td><code>address</code>, <code>until</code></td><td>Nouvelles transactions depuis une signature.</td></tr>
+        </tbody>
+      </table></div>
+<pre><code>curl "https://&lt;votre-domaine&gt;/api/detect?q=So11111111111111111111111111111111111111112"</code></pre>
+    </section>
+
+    <section id="securite">
+      <h2><span class="n">12</span>Sécurité</h2>
+      <ul class="dl">
+        <li>Jamais de seed phrase ni de clé privée demandée ou stockée : MemeForensic ne lit que des données publiques.</li>
+        <li>Les clés API ne quittent pas le serveur ; le navigateur ne voit que des booléens.</li>
+        <li>Limite de 120 requêtes par minute et par IP, en-têtes de sécurité stricts (CSP, HSTS).</li>
+      </ul>
+    </section>
+
+    <nav class="doc-next"><a class="textlink" href="/">← Présentation</a><a class="textlink" href="/app">Lancer une enquête <span class="arr">→</span></a></nav>
+  </article>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-top">
+      <div class="foot-brand">
+        <a class="logo" href="/" aria-label="MemeForensic"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6.5 23.5 11.2 9.5l4.8 9 4.8-9 4.7 14" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="6.5" cy="23.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="11.2" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="18.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="20.8" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="25.5" cy="23.5" r="3.3" fill="#ff6a13"/></svg><b>meme</b><span>forensic</span></a>
+        <p>Investigation on-chain des memecoins Solana. Des faits lus sur la blockchain, des hypothèses présentées comme telles.</p>
+        <p class="foot-status" id="footStatus"><i></i><span>Vérification de l'API…</span></p>
+      </div>
+      <div><h4>Produit</h4><ul><li><a href="/app">Lancer une enquête</a></li><li><a href="/#fonctionnement">Fonctionnement</a></li><li><a href="/#exemple">Exemple réel</a></li><li><a href="/#preuves">Méthode</a></li></ul></div>
+      <div><h4>Documentation</h4><ul><li><a href="/docs#demarrer">Démarrer</a></li><li><a href="/docs#types">Types d'adresses</a></li><li><a href="/docs#preuves">Catégories de preuves</a></li><li><a href="/docs#cles">Clés API</a></li><li><a href="/docs#api">API</a></li></ul></div>
+      <div><h4>Projet</h4><ul><li><a href="https://github.com/M98product/memeforensic" rel="noopener">Code source</a></li><li><a href="/docs#limites">Limites connues</a></li><li><a href="https://solscan.io" rel="noopener">Solscan</a></li></ul></div>
+    </div>
+    <div class="foot-big" aria-hidden="true">meme<span>forensic</span></div>
+    <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
+  </div>
+</footer>
+<script src="js/common.js?v=3" type="module"></script>
+<script src="js/docs.js?v=3" type="module"></script>
+</body>
+</html>

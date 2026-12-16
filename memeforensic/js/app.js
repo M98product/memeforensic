@@ -1,0 +1,1301 @@
+// MemeForensic — client. Every number on screen comes from an /api call made during this investigation.
+// Steps are shown as they really run; nothing is simulated.
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nm = (x, n = 28) => { const t = String(x ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+const short = (a, n = 4) => (a ? `${a.slice(0, n)}…${a.slice(-n)}` : '—');
+const SOLSCAN = { tx: (s) => `https://solscan.io/tx/${s}`, account: (a) => `https://solscan.io/account/${a}`, token: (a) => `https://solscan.io/token/${a}` };
+const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 4 });
+const nfc = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 2 });
+const fmt = (n) => (n == null || Number.isNaN(n) ? '—' : Math.abs(n) >= 1e6 ? nfc.format(n) : Math.abs(n) > 0 && Math.abs(n) < 0.0001 ? n.toExponential(2) : nf.format(n));
+const pct = (x) => (x == null ? '—' : `${(x * 100).toFixed(x < 0.01 ? 2 : 1)} %`);
+const dt = (t) => (t ? new Date(t * 1000) : null);
+const fDate = (t) => (t ? dt(t).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
+const fTime = (t) => (t ? dt(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
+const fDT = (t) => (t ? `${fDate(t)} ${fTime(t)}` : '—');
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('mf:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('mf:' + k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+
+class AppError extends Error { constructor(code, message) { super(message); this.code = code; } }
+class Cancelled extends Error {}
+
+async function api(op, params = {}) {
+  const u = new URL(`/api/${op}`, location.origin);
+  for (const [k, v] of Object.entries(params)) if (v != null && v !== '') u.searchParams.set(k, v);
+  let r;
+  for (let i = 0; i < 2; i++) {
+    try { r = await fetch(u, { headers: { accept: 'application/json' } }); } catch { r = null; }
+    if (r && ![502, 503, 504].includes(r.status)) break;
+    if (i === 0) await new Promise((ok) => setTimeout(ok, 1500));
+  }
+  if (!r) throw new AppError('NETWORK', 'Le serveur MemeForensic ne répond pas. Vérifiez votre connexion.');
+  let j;
+  try { j = await r.json(); } catch { throw new AppError('API', `Réponse invalide du serveur (HTTP ${r.status}). L'API n'est peut-être pas déployée.`); }
+  if (!j.ok) throw new AppError(j.error && j.error.code, (j.error && j.error.message) || 'Erreur inconnue.');
+  return j.data;
+}
+
+const DUST = 0.001;
+const KNOWN = { EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: 'USDC', Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: 'USDT', So11111111111111111111111111111111111111112: 'wSOL' };
+const STABLE_DUST = 0.01;
+const isDust = (tr) => (tr.asset === 'SOL' && tr.amount <= DUST) || ((tr.asset === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' || tr.asset === 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB') && tr.amount < STABLE_DUST);
+
+// ---------------------------------------------------------------- settings
+const DEPTH = {
+  quick: { name: 'Rapide', originPages: 4, walletTx: 50, creatorTx: 100, cascade: 0, cascadeTx: 0, walletOrigin: 2 },
+  standard: { name: 'Standard', originPages: 20, walletTx: 100, creatorTx: 300, cascade: 3, cascadeTx: 50, walletOrigin: 5 },
+  deep: { name: 'Approfondie', originPages: 100, walletTx: 200, creatorTx: 1000, cascade: 6, cascadeTx: 100, walletOrigin: 20 },
+};
+
+// ---------------------------------------------------------------- state
+let S = null;
+function fresh(q) {
+  return {
+    run: (S ? S.run : 0) + 1, q, det: null, mode: null, target: null, depth: DEPTH[$('#depth').value] || DEPTH.standard,
+    token: null, tokenErr: null, creation: null, early: [],
+    txIndex: new Map(), labels: new Map(), kinds: {}, lists: new Map(), W: new Map(), related: new Map(), meta: {},
+    steps: [], tab: 'overview', trace: { funding: null, out: null, path: null, busy: false }, busyMore: false, txFocus: null,
+    started: Date.now(), finished: false,
+  };
+}
+const alive = (run) => { if (!S || S.run !== run) throw new Cancelled(); };
+
+function W(addr) {
+  if (!S.W.has(addr)) S.W.set(addr, { addr, roles: new Set(), info: null, infoErr: null, scanned: 0, histDone: false, cursor: null, origin: null, analyzed: false, created: [] });
+  return S.W.get(addr);
+}
+function role(addr, r) { if (addr) W(addr).roles.add(r); }
+
+// ---------------------------------------------------------------- steps (real progress)
+function step(label) {
+  const s = { label, state: 'run', detail: '', t0: Date.now() };
+  S.steps.push(s); renderSteps();
+  const run = S.run;
+  return {
+    update(d) { if (S.run !== run) return; s.detail = d; renderSteps(); },
+    done(d) { if (S.run !== run) return; s.state = 'ok'; if (d != null) s.detail = d; s.t1 = Date.now(); renderSteps(); render(); },
+    warn(d) { if (S.run !== run) return; s.state = 'warn'; s.detail = d; s.t1 = Date.now(); renderSteps(); render(); },
+    fail(e) { if (S.run !== run) return; s.state = 'err'; s.detail = e && e.message ? e.message : String(e); s.t1 = Date.now(); renderSteps(); render(); },
+  };
+}
+function renderSteps() {
+  if (!S) return;
+  const icon = { run: '<i class="spin"></i>', ok: '<i class="ok">✓</i>', warn: '<i class="wa">!</i>', err: '<i class="er">×</i>' };
+  $('#steps').innerHTML = S.steps.map((s) => `<li class="${s.state}">${icon[s.state]}<span>${esc(s.label)}</span><em>${esc(s.detail)}</em></li>`).join('');
+  const running = S.steps.filter((s) => s.state === 'run').length;
+  const errs = S.steps.filter((s) => s.state === 'err').length;
+  $('#progTitle').textContent = S.finished ? (errs ? `Analyse terminée avec ${errs} erreur${errs > 1 ? 's' : ''}` : 'Analyse terminée') : running ? 'Analyse en cours…' : 'Analyse en cours';
+  $('#progMeta').textContent = `${S.steps.filter((s) => s.state !== 'run').length}/${S.steps.length} étapes · ${Math.round((Date.now() - S.started) / 1000)} s`;
+}
+
+// ---------------------------------------------------------------- data helpers
+function indexTx(t) {
+  if (!t || S.txIndex.has(t.signature)) return;
+  S.txIndex.set(t.signature, t);
+  for (const [a, l] of Object.entries(t.labels || {})) if (!S.labels.has(a)) S.labels.set(a, l);
+}
+function addTxs(focus, items) {
+  if (!S.lists.has(focus)) S.lists.set(focus, { items: [], cursor: null, done: false, sigs: new Set() });
+  const L = S.lists.get(focus);
+  for (const t of items) {
+    if (!t) continue;
+    indexTx(t);
+    if (!L.sigs.has(t.signature)) { L.sigs.add(t.signature); L.items.push(t); }
+  }
+  L.items.sort((a, b) => (b.time || 0) - (a.time || 0));
+  return L;
+}
+
+async function fetchHistory(addr, max, run, st) {
+  let L = S.lists.get(addr);
+  let cursor = L ? L.cursor : null;
+  let got = L ? L.items.length : 0, errors = 0;
+  while (got < max) {
+    alive(run);
+    const d = await api('history', { address: addr, before: cursor, limit: Math.min(50, max - got) });
+    alive(run);
+    L = addTxs(addr, d.items);
+    L.cursor = d.cursor; L.done = d.done && !d.limitedFrom; L.limitedFrom = d.limitedFrom || null; cursor = d.cursor;
+    got = L.items.length; errors += d.errors.length;
+    W(addr).scanned = got; W(addr).histDone = d.done && !d.limitedFrom; W(addr).histLimited = d.done && d.limitedFrom ? d.limitedFrom : null;
+    if (st) st.update(`${got} transaction${got > 1 ? 's' : ''} récupérée${got > 1 ? 's' : ''}${errors ? ` · ${errors} illisible${errors > 1 ? 's' : ''}` : ''}`);
+    render();
+    if (d.done || !d.cursor) break;
+  }
+  return { got, errors, done: L ? L.done : true, limited: L ? L.limitedFrom : null };
+}
+
+// First transactions of an address: walks back to the start (bounded), parses the oldest ones.
+async function findOrigin(addr, maxPages, run, st, parseCount = 12) {
+  let cursor = null, scanned = 0, pages = 0, res = null;
+  while (pages < maxPages) {
+    alive(run);
+    const n = Math.min(4, maxPages - pages);
+    res = await api('origin', { address: addr, before: cursor, pages: n });
+    alive(run);
+    pages += n; scanned += res.scanned; cursor = res.cursor;
+    if (st) st.update(`${fmt(scanned)} signatures parcourues${res.reachedStart ? ' · début atteint' : '…'}`);
+    if (res.reachedStart || !res.cursor || res.scanned === 0) break;
+  }
+  const limited = res && res.reachedStart && res.limitedFrom ? res.limitedFrom : null;
+  // reached = we really saw the start; with a short-history provider we only saw the start of its storage
+  const out = { reached: !!(res && res.reachedStart) && !limited, providerEdge: !!limited, limitedFrom: limited, scanned, oldest: res && res.oldest, first: [] };
+  if (res && res.reachedStart && res.oldestPage.length) {
+    const sigs = res.oldestPage.slice(0, parseCount).map((s) => s.signature);
+    const p = await api('parse', { sigs: sigs.join(','), focus: addr });
+    alive(run);
+    const bySig = new Map(p.items.map((t) => [t.signature, t]));
+    out.first = sigs.map((s) => bySig.get(s)).filter(Boolean);
+    for (const t of out.first) indexTx(t);
+  }
+  return out;
+}
+
+function funderFrom(addr, firstTxs) {
+  for (const t of firstTxs) {
+    // ignore dust (≤ 0.001 SOL): spam and address-poisoning transfers are not funding
+    const tr = t.transfers.find((x) => x.to === addr && x.asset === 'SOL' && x.from && x.from !== addr && x.amount > DUST);
+    if (tr) return { funder: tr.from, amount: tr.amount, sig: t.signature, time: t.time };
+  }
+  return null;
+}
+
+async function analyzeWallet(addr, { tx, origin, run, label }) {
+  const w = W(addr);
+  const st = step(`${label} : solde et tokens détenus`);
+  try { w.info = await api('wallet', { address: addr }); alive(run); st.done(`${fmt(w.info.balance)} SOL · ${w.info.holdingsCount} token${w.info.holdingsCount > 1 ? 's' : ''} détenu${w.info.holdingsCount > 1 ? 's' : ''}`); }
+  catch (e) { if (e instanceof Cancelled) throw e; w.infoErr = e.message; st.fail(e); }
+
+  if (origin) {
+    const so = step(`${label} : première transaction et premier financement`);
+    try {
+      const o = await findOrigin(addr, origin, run, so, 12);
+      const f = o.reached || o.providerEdge ? funderFrom(addr, o.first) : null;
+      w.origin = { ...o, funder: f };
+      if (f && o.providerEdge) f.partial = true;
+      if (f) { role(f.funder, 'Financeur initial'); W(f.funder).fundedFirst = (W(f.funder).fundedFirst || new Set()).add(addr); }
+      if (o.providerEdge) so.warn(`Le fournisseur ne garde l'historique que depuis le ${fDT(o.limitedFrom.time)}.${f ? ` Plus ancien financement visible : ${fmt(f.amount)} SOL depuis ${short(f.funder)} le ${fDate(f.time)} — ce n'est peut-être pas le premier.` : ''} Une clé Helius donne l'historique complet.`);
+      else if (!o.reached) so.warn(`Début de l'historique non atteint (plus de ${fmt(o.scanned)} transactions). Augmentez la profondeur pour aller plus loin.`);
+      else so.done(f ? `Premier financement : ${fmt(f.amount)} SOL depuis ${short(f.funder)} le ${fDate(f.time)}` : `${fmt(o.scanned)} transactions au total · aucun transfert SOL entrant dans les premières transactions`);
+    } catch (e) { if (e instanceof Cancelled) throw e; w.origin = { error: e.message }; so.fail(e); }
+  }
+
+  if (tx) {
+    const sh = step(`${label} : historique des transactions`);
+    try {
+      const r = await fetchHistory(addr, tx, run, sh);
+      sh.done(`${r.got} transaction${r.got > 1 ? 's' : ''} analysée${r.got > 1 ? 's' : ''}${r.done ? ' (historique complet)' : r.limited ? ` (tout ce que le fournisseur garde, depuis le ${fDT(r.limited.time)})` : ' (les plus récentes)'}`);
+    } catch (e) { if (e instanceof Cancelled) throw e; sh.fail(e); }
+  }
+  w.analyzed = true;
+  collectCreated(addr);
+  render();
+}
+
+function collectCreated(addr) {
+  const L = S.lists.get(addr);
+  const txs = [...(L ? L.items : [])];
+  const o = W(addr).origin; if (o && o.first) txs.push(...o.first);
+  for (const t of txs) for (const c of t.createdMints || []) {
+    if (!t.signers.includes(addr)) continue;
+    if (!S.related.has(c.mint)) S.related.set(c.mint, { mint: c.mint, creator: addr, sig: t.signature, time: t.time, launchpad: t.launchpad, mintAuthority: c.mintAuthority, freezeAuthority: c.freezeAuthority, feePayer: t.feePayer });
+  }
+}
+
+// Which discovered addresses are personal wallets and which are pools / program accounts.
+async function classifyAddrs(list, run) {
+  const want = [...new Set(list)].filter((a) => a && !S.kinds[a]).slice(0, 300);
+  for (let i = 0; i < want.length; i += 100) {
+    const d = await api('kinds', { addresses: want.slice(i, i + 100).join(',') });
+    alive(run);
+    Object.assign(S.kinds, d.kinds);
+  }
+}
+const isProgramish = (a) => { const k = S.kinds[a]; return !!k && (k.kind === 'program' || k.kind === 'program-account'); };
+const kindText = (a) => { const k = S.kinds[a]; if (!k) return null; return k.kind === 'program-account' ? `compte de programme${k.ownerProgramName ? ` (${k.ownerProgramName})` : ''}` : k.kind === 'program' ? 'programme' : k.kind === 'wallet' ? 'wallet' : k.kind; };
+
+async function enrichTokens(run) {
+  const seen = new Map();
+  for (const e of edges()) for (const m of Object.keys(e.tokens)) if (!KNOWN[m]) seen.set(m, (seen.get(m) || 0) + 1);
+  const fromEdges = [...seen.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => m).slice(0, 150);
+  const need = [...new Set([...S.related.keys(), ...fromEdges])].filter((m) => !S.meta[m]);
+  if (!need.length) return;
+  for (let i = 0; i < need.length; i += 100) {
+    const d = await api('tokens', { mints: need.slice(i, i + 100).join(',') });
+    alive(run);
+    Object.assign(S.meta, d.tokens);
+    for (const m of need.slice(i, i + 100)) if (!S.meta[m]) S.meta[m] = { name: null, symbol: null };
+  }
+}
+
+// ---------------------------------------------------------------- investigation
+async function investigate(q, { push = true } = {}) {
+  q = q.trim();
+  if (!q) return;
+  S = fresh(q);
+  const run = S.run;
+  $('#inv').hidden = false; $('#intro').hidden = true;
+  document.body.classList.add('has-inv');
+  $('#progress').open = true;
+  if (push) history.pushState({ q }, '', `?q=${encodeURIComponent(q)}`);
+  saveRecent(q);
+  setTab('overview');
+  render();
+
+  try {
+    const sd = step('Vérification du format et détection du type');
+    let det;
+    try { det = await api('detect', { q }); alive(run); }
+    catch (e) { if (e instanceof Cancelled) return; sd.fail(e); finish(); return; }
+    S.det = det;
+    if (!det.valid) { sd.fail(new Error(det.message)); finish(); return; }
+    if (!det.supported) { sd.warn(det.message); finish(); return; }
+    sd.done(typeLabel(det));
+
+    if (det.type === 'token-account') {
+      step('Compte de token détecté').done(`Analyse du wallet propriétaire ${short(det.owner)}`);
+      S.redirect = { from: q, to: det.owner };
+      await runWallet(det.owner, run, 'wallet');
+    } else if (det.type === 'token') await runToken(det.input, run);
+    else if (det.type === 'signature') await runSignature(det.input, run);
+    else if (det.type === 'wallet' || det.type === 'exchange') await runWallet(det.input, run, det.type);
+    else await runProgram(det.input, run);
+  } catch (e) {
+    if (e instanceof Cancelled) return;
+    step('Erreur inattendue').fail(e);
+  }
+  if (S && S.run === run) finish();
+}
+
+function finish() { S.finished = true; renderSteps(); render(); setTimeout(() => { if (S && S.finished && !S.steps.some((s) => s.state === 'err')) $('#progress').open = false; }, 1500); }
+
+async function runToken(mint, run) {
+  S.mode = 'token'; S.target = mint; role(mint, 'Token analysé');
+  const st = step('Fiche du token : nom, autorités, supply, principaux holders');
+  try {
+    S.token = await api('token', { mint }); alive(run);
+    S.meta[mint] = { name: S.token.name, symbol: S.token.symbol };
+    for (const h of S.token.holders) if (h.owner && h.ownerKind === 'wallet') role(h.owner, 'Top holder');
+    st.done(`${S.token.name || 'Nom inconnu'}${S.token.symbol ? ` (${S.token.symbol})` : ''} · supply ${fmt(S.token.supply)}`);
+  } catch (e) { if (e instanceof Cancelled) throw e; S.tokenErr = e.message; st.fail(e); return; }
+
+  const so = step('Recherche de la transaction de création du token');
+  let creator = null;
+  try {
+    const o = await findOrigin(mint, S.depth.originPages, run, so, 40);
+    addTxs(mint, o.first);
+    const ctFound = o.first.find((t) => t.createdMints.some((c) => c.mint === mint));
+    if (o.reached || ctFound) {
+      const ct = ctFound || o.first[0];
+      const cm = ct && ct.createdMints.find((c) => c.mint === mint);
+      creator = ct ? ct.feePayer : null;
+      S.creation = { status: cm ? 'found' : 'first', sig: ct && ct.signature, time: ct && ct.time, feePayer: ct && ct.feePayer, signers: ct ? ct.signers : [], launchpad: ct && ct.launchpad,
+        initialMintAuthority: cm ? cm.mintAuthority : null, initialFreezeAuthority: cm ? cm.freezeAuthority : null, scanned: o.scanned, programs: ct ? ct.programs : [] };
+      if (creator) role(creator, 'Créateur (signataire de la création)');
+      // early buyers: owners whose balance of this token went up in the first transactions
+      const seen = new Set();
+      for (const t of o.first) {
+        if (!t.ok) continue;
+        for (const [owner, ch] of Object.entries(t.tokenChanges || {})) {
+          const d = ch[mint];
+          if (!d || d <= 0 || seen.has(owner)) continue;
+          seen.add(owner);
+          S.early.push({ owner, amount: d, sig: t.signature, time: t.time, sameTxAsCreation: ct && t.signature === ct.signature, type: t.type });
+        }
+      }
+      S.early = S.early.slice(0, 25);
+      try { await classifyAddrs(S.early.map((e) => e.owner), run); } catch (e) { if (e instanceof Cancelled) throw e; }
+      for (const e of S.early) if (!isProgramish(e.owner)) role(e.owner, 'Premier acheteur');
+      so.done(cm ? `Créé le ${fDT(ct.time)} · signataire ${short(creator)}${ct.launchpad ? ` · via ${ct.launchpad}` : ''}` : `Première transaction trouvée (${fDT(ct.time)}), sans instruction de création lisible`);
+    } else {
+      S.creation = { status: 'notReached', scanned: o.scanned, limitedFrom: o.limitedFrom };
+      if (S.token.jupDev) { creator = S.token.jupDev; role(creator, 'Développeur selon Jupiter (non vérifié)'); }
+      so.warn(`${o.providerEdge ? `Création non visible : le fournisseur ne garde l'historique que depuis le ${fDT(o.limitedFrom.time)} et ce token est plus ancien. Une clé Helius donne l'historique complet.` : `Création non atteinte après ${fmt(o.scanned)} transactions.`}${S.token.jupDev ? ` Jupiter indique ${short(S.token.jupDev)} comme développeur : utilisé comme piste, non vérifié on-chain.` : ''}${o.providerEdge ? '' : ' Passez en profondeur « Approfondie » pour remonter plus loin.'}`);
+    }
+  } catch (e) { if (e instanceof Cancelled) throw e; S.creation = { status: 'error', error: e.message }; so.fail(e); }
+
+  const sh = step('Transactions récentes du token');
+  try { const r = await fetchHistory(mint, 50, run, sh); sh.done(`${r.got} transactions récentes`); } catch (e) { if (e instanceof Cancelled) throw e; sh.fail(e); }
+
+  if (creator) {
+    const who = S.creation && S.creation.feePayer === creator ? 'Créateur' : 'Développeur selon Jupiter';
+    await analyzeWallet(creator, { tx: S.depth.creatorTx, origin: S.depth.walletOrigin, run, label: `${who} ${short(creator)}` });
+    const ma = S.token.mintAuthority;
+    if (ma && ma !== creator && S.det && W(ma)) role(ma, 'Mint authority actuelle');
+  }
+  await cascade(creator, run);
+  await finalizeTokens(run);
+}
+
+async function runWallet(addr, run, kind) {
+  S.mode = kind === 'exchange' ? 'exchange' : 'wallet'; S.target = addr;
+  role(addr, kind === 'exchange' ? 'Exchange analysé' : 'Adresse analysée');
+  if (kind === 'exchange') {
+    step('Adresse d\'exchange connue').done(`${S.det.label.name} · ${S.det.label.role}. Les fonds entrant ici ne peuvent plus être suivis on-chain.`);
+    await analyzeWallet(addr, { tx: 50, origin: 0, run, label: S.det.label.name });
+    return;
+  }
+  await analyzeWallet(addr, { tx: S.depth.walletTx, origin: S.depth.walletOrigin, run, label: `Wallet ${short(addr)}` });
+  await cascade(addr, run);
+  await finalizeTokens(run);
+}
+
+async function runProgram(addr, run) {
+  S.mode = 'program'; S.target = addr; role(addr, 'Programme / compte de programme');
+  step('Type d\'adresse').warn(S.det.message || 'Compte de programme');
+  const sh = step('Transactions récentes');
+  try { const r = await fetchHistory(addr, 50, run, sh); sh.done(`${r.got} transactions`); } catch (e) { if (e instanceof Cancelled) throw e; sh.fail(e); }
+}
+
+async function runSignature(sig, run) {
+  S.mode = 'signature'; S.target = sig;
+  const st = step('Lecture de la transaction');
+  try {
+    const p = await api('parse', { sigs: sig }); alive(run);
+    if (!p.items.length) throw new Error((p.errors[0] && p.errors[0].error) || 'Transaction introuvable.');
+    const t = p.items[0];
+    S.tx = t; addTxs(sig, [t]);
+    for (const s of t.signers) role(s, 'Signataire');
+    for (const tr of t.transfers) { if (tr.from) role(tr.from, 'Participant'); if (tr.to) role(tr.to, 'Participant'); }
+    for (const c of t.createdMints) S.related.set(c.mint, { mint: c.mint, creator: t.feePayer, sig: t.signature, time: t.time, launchpad: t.launchpad, mintAuthority: c.mintAuthority, freezeAuthority: c.freezeAuthority, feePayer: t.feePayer });
+    st.done(`${t.ok ? 'Réussie' : 'Échouée'} · ${fDT(t.time)} · ${t.transfers.length} mouvement${t.transfers.length > 1 ? 's' : ''}`);
+  } catch (e) { if (e instanceof Cancelled) throw e; st.fail(e); return; }
+  await finalizeTokens(run);
+}
+
+// Wallets connected to the main one, analyzed more lightly.
+async function cascade(main, run) {
+  if (!main || !S.depth.cascade) return;
+  const w = W(main);
+  const cands = [];
+  if (w.origin && w.origin.funder) cands.push(w.origin.funder.funder);
+  for (const c of counterparties(main)) if (!cands.includes(c.addr)) cands.push(c.addr);
+  try { await classifyAddrs(cands.slice(0, 60), run); } catch (e) { if (e instanceof Cancelled) throw e; }
+  const pick = cands.filter((a) => a !== main && a !== S.target && !labelKind(a) && !isProgramish(a) && !(W(a).analyzed)).slice(0, S.depth.cascade);
+  if (!pick.length) return;
+  step('Wallets liés à analyser').done(`${pick.length} wallet${pick.length > 1 ? 's' : ''} choisi${pick.length > 1 ? 's' : ''} : financeur initial et plus gros échanges en SOL`);
+  for (const a of pick) {
+    alive(run);
+    await analyzeWallet(a, { tx: S.depth.cascadeTx, origin: S.depth === DEPTH.deep ? 3 : 0, run, label: `Lié ${short(a)}` });
+  }
+}
+
+async function finalizeTokens(run) {
+  for (const a of S.W.keys()) collectCreated(a);
+  try { await classifyAddrs(walletRows().map((r) => r.addr), run); } catch (e) { if (e instanceof Cancelled) throw e; }
+  if (S.mode === 'token') S.related.delete(S.target);
+  const st = step('Noms des tokens trouvés dans les transactions');
+  try { await enrichTokens(run); st.done(`${S.related.size} autre${S.related.size > 1 ? 's' : ''} token${S.related.size > 1 ? 's' : ''} créé${S.related.size > 1 ? 's' : ''} trouvé${S.related.size > 1 ? 's' : ''}`); }
+  catch (e) { if (e instanceof Cancelled) throw e; st.fail(e); }
+}
+
+// ---------------------------------------------------------------- analysis over collected data
+const labelKind = (a) => { const l = labelFor(a); return l ? l.kind : null; };
+function labelFor(a) {
+  if (S.labels.has(a)) return S.labels.get(a);
+  const w = S.W.get(a); if (w && w.info && w.info.label) return w.info.label;
+  if (S.det && S.det.input === a && S.det.label) return S.det.label;
+  return null;
+}
+
+function edges() {
+  if (S._E && S._Ek === S.txIndex.size) return S._E;
+  const E = new Map();
+  for (const t of S.txIndex.values()) {
+    if (!t.ok) continue;
+    for (const tr of t.transfers) {
+      if (!tr.from || !tr.to || tr.from === tr.to || tr.kind !== 'transfer') continue;
+      if (isDust(tr)) continue; // dust is spam, not a relation
+      const k = `${tr.from}>${tr.to}`;
+      let e = E.get(k);
+      if (!e) { e = { from: tr.from, to: tr.to, sol: 0, tokens: {}, count: 0, sigs: [], first: Infinity, last: 0 }; E.set(k, e); }
+      if (tr.asset === 'SOL') e.sol += tr.amount; else e.tokens[tr.asset] = (e.tokens[tr.asset] || 0) + (tr.amount || 0);
+      if (!e.sigs.includes(t.signature)) { e.sigs.push(t.signature); e.count++; }
+      if (t.time) { e.first = Math.min(e.first, t.time); e.last = Math.max(e.last, t.time); }
+    }
+  }
+  S._Ek = S.txIndex.size; S._E = [...E.values()];
+  return S._E;
+}
+
+function counterparties(addr) {
+  const m = new Map();
+  for (const e of edges()) {
+    if (e.from !== addr && e.to !== addr) continue;
+    const o = e.from === addr ? e.to : e.from;
+    const c = m.get(o) || { addr: o, out: 0, in: 0, sigs: [], tokens: 0, first: Infinity, last: 0 };
+    if (e.from === addr) c.out += e.sol; else c.in += e.sol;
+    c.tokens += Object.keys(e.tokens).length;
+    c.sigs.push(...e.sigs); c.first = Math.min(c.first, e.first); c.last = Math.max(c.last, e.last);
+    m.set(o, c);
+  }
+  return [...m.values()].sort((a, b) => (b.in + b.out) - (a.in + a.out) || b.sigs.length - a.sigs.length);
+}
+
+function isKey(a) { const w = S.W.get(a); return w && (w.analyzed || a === S.target); }
+
+// Relations with their evidence, from facts to hypotheses.
+function relations() { return memo('rel', relations_); }
+function relations_() {
+  const R = [];
+  const E = edges();
+  const keys = [...S.W.values()].filter((w) => w.analyzed || w.addr === S.target).map((w) => w.addr);
+  const keySet = new Set(keys);
+  const solscanTx = (s) => s;
+  if (S.creation && S.creation.status === 'found') {
+    R.push({ cat: 'verified', a: S.creation.feePayer, b: S.target, title: 'A signé et payé la transaction de création du token',
+      text: `L'adresse ${short(S.creation.feePayer)} a signé et payé les frais de la transaction qui a initialisé ce token. C'est un fait vérifiable ; cela ne prouve pas à lui seul qui contrôle le projet aujourd'hui.`, sigs: [S.creation.sig], time: S.creation.time });
+  }
+  for (const e of E) {
+    if (!keySet.has(e.from) && !keySet.has(e.to)) continue;
+    const amt = [e.sol ? `${fmt(e.sol)} SOL` : '', ...Object.entries(e.tokens).map(([m, v]) => `${fmt(v)} ${tokName(m)}`)].filter(Boolean).join(' + ');
+    const ex = labelFor(e.to) && labelFor(e.to).kind === 'exchange' ? labelFor(e.to) : labelFor(e.from) && labelFor(e.from).kind === 'exchange' ? labelFor(e.from) : null;
+    R.push({ cat: 'direct', a: e.from, b: e.to, title: ex ? (labelFor(e.to) === ex ? `Dépôt vers ${ex.name}` : `Retrait depuis ${ex.name}`) : 'Transfert direct',
+      text: `${short(e.from)} a envoyé ${amt || 'des fonds'} à ${short(e.to)} en ${e.count} transaction${e.count > 1 ? 's' : ''}${e.first !== Infinity ? `, entre le ${fDate(e.first)} et le ${fDate(e.last)}` : ''}.`, sigs: e.sigs, time: e.last, amount: amt, edge: e });
+  }
+  // first funding
+  for (const w of S.W.values()) {
+    const f = w.origin && w.origin.funder;
+    if (!f) continue;
+    const l = labelFor(f.funder);
+    R.push({ cat: 'direct', a: f.funder, b: w.addr, title: f.partial ? 'Plus ancien financement visible' : 'Premier financement',
+      text: `${f.partial ? `Historique limité par le fournisseur : le plus ancien SOL visible reçu par ${short(w.addr)} venait de` : `Le premier SOL reçu par ${short(w.addr)} venait de`} ${l ? l.name : short(f.funder)} : ${fmt(f.amount)} SOL le ${fDT(f.time)}.${l && l.kind === 'exchange' ? ' Retrait depuis un exchange : la blockchain ne permet pas de savoir quel client l\'a demandé.' : ''}`, sigs: [f.sig], time: f.time });
+  }
+  // shared funding
+  const byFunder = new Map();
+  for (const w of S.W.values()) { const f = w.origin && w.origin.funder; if (f && !f.partial) { const L = byFunder.get(f.funder) || []; L.push({ w: w.addr, f }); byFunder.set(f.funder, L); } }
+  for (const [fu, L] of byFunder) {
+    if (L.length < 2) continue;
+    const l = labelFor(fu);
+    if (l && l.kind === 'exchange') {
+      R.push({ cat: 'unknown', a: fu, b: L.map((x) => x.w).join(','), title: `Premier financement par le même exchange (${l.name})`,
+        text: `${L.length} wallets ont reçu leur premier SOL depuis ${l.name}. Ce n'est pas un lien : des millions d'utilisateurs retirent depuis ce même wallet d'exchange.`, sigs: L.map((x) => x.f.sig) });
+    } else {
+      R.push({ cat: 'shared', a: fu, b: L.map((x) => x.w).join(','), title: 'Financement commun',
+        text: `${L.map((x) => short(x.w)).join(', ')} ont tous reçu leur premier SOL depuis la même adresse ${short(fu)}. Les fonds ont une source commune ; cela ne prouve pas que les wallets appartiennent à la même personne.`, sigs: L.map((x) => x.f.sig) });
+    }
+  }
+  // indirect: wallet that received funds from an address connected to the target
+  const C = S.mode === 'token' ? (S.creation && S.creation.feePayer) : S.target;
+  if (C && S.mode !== 'signature') {
+    const direct = new Set(); for (const e of E) { if (e.from === C) direct.add(e.to); if (e.to === C) direct.add(e.from); }
+    const seen = new Set();
+    for (const e of E) {
+      if (!direct.has(e.from) || e.to === C || direct.has(e.to) || seen.has(e.to) || labelKind(e.from) || labelKind(e.to)) continue;
+      seen.add(e.to);
+      const link = E.find((x) => (x.from === C && x.to === e.from) || (x.to === C && x.from === e.from));
+      R.push({ cat: 'indirect', a: C, b: e.to, via: e.from, title: 'Relation indirecte',
+        text: `${short(e.to)} a reçu des fonds de ${short(e.from)}, une adresse elle-même en lien direct avec l'adresse analysée${C !== S.target ? ' (le créateur du token)' : ''}.`, sigs: [...(link ? link.sigs.slice(0, 2) : []), ...e.sigs.slice(0, 2)], time: e.last });
+      if (seen.size > 40) break;
+    }
+  }
+  for (const f of fanouts()) R.push({ cat: 'shared', a: f.from, b: f.to.map((x) => x.addr).join(','), title: `Même montant envoyé à ${f.to.length} wallets`,
+    text: `${short(f.from)} a envoyé exactement ${fmt(f.amount)} SOL à ${f.to.map((x) => short(x.addr)).join(', ')}. Ces wallets ont donc une source de fonds commune ; cela ne prouve pas qu'ils appartiennent à la même personne.`, sigs: f.to.map((x) => x.sig) });
+  // exchange matches: hypotheses only
+  for (const m of exchangeMatches()) R.push({ cat: 'probable', a: m.dep.from, b: m.wd.to, title: `Correspondance possible via ${m.ex}`,
+    text: `${short(m.dep.from)} a déposé ${fmt(m.dep.amount)} SOL sur ${m.ex}, puis ${short(m.wd.to)} a retiré ${fmt(m.wd.amount)} SOL du même exchange ${m.gap}. Montants et horaires proches : c'est une hypothèse, pas une preuve que ce sont les mêmes fonds.`, sigs: [m.dep.sig, m.wd.sig] });
+  for (const p of lookalikes()) R.push({ cat: 'hypothesis', a: p.fake, b: p.real, title: 'Adresse imitée (empoisonnement probable)',
+    text: `${p.fake} ressemble à ${p.real} (mêmes 4 premiers caractères et même fin) et n'a envoyé que des montants infimes. C'est le schéma classique de l'empoisonnement d'adresse ; ce n'est pas une relation financière.`, sigs: [p.sig] });
+  // bridges
+  for (const t of S.txIndex.values()) if (t.type === 'Bridge' || t.programs.some((p) => /Wormhole|deBridge/.test(p.name))) {
+    R.push({ cat: 'unknown', a: t.feePayer, b: '', title: 'Passage par un bridge', text: `Transaction via ${t.programs.filter((p) => /Wormhole|deBridge/.test(p.name)).map((p) => p.name).join(', ')}. Les fonds quittent Solana : la transaction d'arrivée sur l'autre réseau n'est pas reliée automatiquement.`, sigs: [t.signature], time: t.time });
+  }
+  return R;
+}
+
+function exchangeFlows() {
+  const out = [];
+  for (const t of S.txIndex.values()) {
+    if (!t.ok) continue;
+    for (const tr of t.transfers) {
+      if (tr.kind !== 'transfer' || !tr.from || !tr.to) continue;
+      const lt = labelFor(tr.to), lf = labelFor(tr.from);
+      if (lt && lt.kind === 'exchange') out.push({ dir: 'Dépôt', ex: lt.name, from: tr.from, to: tr.to, amount: tr.amount, asset: tr.asset, sig: t.signature, time: t.time });
+      else if (lf && lf.kind === 'exchange') out.push({ dir: 'Retrait', ex: lf.name, from: tr.from, to: tr.to, amount: tr.amount, asset: tr.asset, sig: t.signature, time: t.time });
+    }
+  }
+  const seen = new Set();
+  return out.filter((f) => { const k = f.sig + f.from + f.to + f.amount; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => (b.time || 0) - (a.time || 0));
+}
+
+function exchangeMatches() {
+  const F = exchangeFlows().filter((f) => f.asset === 'SOL' && f.amount >= 0.5);
+  const deps = F.filter((f) => f.dir === 'Dépôt'), wds = F.filter((f) => f.dir === 'Retrait');
+  const M = [];
+  for (const d of deps) for (const w of wds) {
+    if (d.ex !== w.ex || w.to === d.from || !d.time || !w.time) continue;
+    const gap = w.time - d.time;
+    if (gap <= 0 || gap > 48 * 3600) continue;
+    const diff = Math.abs(w.amount - d.amount) / d.amount;
+    if (diff > 0.02) continue;
+    M.push({ ex: d.ex, dep: d, wd: w, diff, gap: gap < 3600 ? `${Math.round(gap / 60)} min plus tard` : `${(gap / 3600).toFixed(1)} h plus tard` });
+  }
+  return M.slice(0, 30);
+}
+
+// Look-alike addresses: same first and last 4 characters as a real counterparty, usually seen
+// through tiny "dust" transfers meant to get copied by mistake (address poisoning).
+function lookalikes() {
+  if (S._LA && S._LAk === S.txIndex.size) return S._LA;
+  const keys = new Set([...S.W.values()].filter((w) => w.analyzed).map((w) => w.addr));
+  const real = new Set(), dust = new Map();
+  for (const t of S.txIndex.values()) {
+    if (!t.ok) continue;
+    for (const tr of t.transfers) {
+      if (!tr.from || !tr.to) continue;
+      const touch = keys.has(tr.from) ? tr.to : keys.has(tr.to) ? tr.from : null;
+      if (!touch) continue;
+      if (isDust(tr)) { if (!dust.has(touch)) dust.set(touch, t.signature); }
+      else real.add(touch);
+    }
+  }
+  const out = [];
+  // same first 4 characters and at least the same last 2: a chance coincidence is about 1 in 37 billion
+  const byPre = new Map(); for (const r of real) { const k = r.slice(0, 4); if (!byPre.has(k)) byPre.set(k, []); byPre.get(k).push(r); }
+  for (const [d, s] of dust) {
+    if (real.has(d)) continue;
+    const r = (byPre.get(d.slice(0, 4)) || []).find((x) => x !== d && x.slice(-2) === d.slice(-2));
+    if (r) out.push({ fake: d, real: r, sig: s });
+  }
+  S._LAk = S.txIndex.size; S._LA = out;
+  return out;
+}
+
+// Same exact SOL amount sent by one analyzed wallet to several different wallets (a fact, often used to prepare buying wallets).
+const memoKey = () => `${S.txIndex.size}:${S.W.size}:${[...S.W.values()].filter((w) => w.analyzed).length}:${Object.keys(S.kinds).length}:${S.creation ? 1 : 0}`;
+function memo(name, fn) { const k = memoKey(); if (S['_m' + name] && S['_mk' + name] === k) return S['_m' + name]; const v = fn(); S['_m' + name] = v; S['_mk' + name] = k; return v; }
+function fanouts() { return memo('fan', fanouts_); }
+function fanouts_() {
+  const out = [];
+  for (const w of S.W.values()) {
+    if (!w.analyzed) continue;
+    const by = new Map();
+    for (const e of edges()) if (e.from === w.addr && e.sol > 0.05 && !labelKind(e.to) && S.kinds[e.to] && S.kinds[e.to].kind === 'wallet') {
+      for (const sig of e.sigs) {
+        const t = S.txIndex.get(sig); if (!t) continue;
+        for (const tr of t.transfers) if (tr.from === w.addr && tr.to === e.to && tr.asset === 'SOL' && tr.amount > 0.05) {
+          const k = tr.amount.toFixed(4); const g = by.get(k) || new Map(); if (!g.has(tr.to)) g.set(tr.to, { sig, time: t.time }); by.set(k, g);
+        }
+      }
+    }
+    for (const [amt, g] of by) if (g.size >= 3) out.push({ from: w.addr, amount: Number(amt), to: [...g.entries()].map(([a, v]) => ({ addr: a, ...v })) });
+  }
+  return out.sort((a, b) => b.to.length - a.to.length);
+}
+
+function risks() {
+  const R = [];
+  for (const f of fanouts()) R.push({ lvl: f.to.length >= 5 ? 'high' : 'mid', text: `${short(f.from)} a envoyé exactement ${fmt(f.amount)} SOL à ${f.to.length} wallets différents. Ce schéma sert souvent à préparer des wallets d'achat ; il montre une source commune, pas qui contrôle ces wallets.` });
+  const t = S.token;
+  if (t) {
+    if (t.mintAuthority) R.push({ lvl: 'high', text: `L'autorité de mint est encore active (${short(t.mintAuthority)}) : de nouveaux tokens peuvent être créés.` });
+    else R.push({ lvl: 'ok', text: 'Autorité de mint révoquée : la supply ne peut plus augmenter.' });
+    if (t.freezeAuthority) R.push({ lvl: 'high', text: `L'autorité de freeze est active (${short(t.freezeAuthority)}) : des comptes peuvent être gelés.` });
+    const wallets = t.holders.filter((h) => h.ownerKind === 'wallet');
+    const top10 = wallets.slice(0, 10).reduce((s, h) => s + (h.share || 0), 0);
+    if (wallets.length) R.push({ lvl: top10 > 0.3 ? 'high' : top10 > 0.15 ? 'mid' : 'ok', text: `Les 10 plus gros wallets (hors pools et programmes) détiennent ${pct(top10)} de la supply.` });
+    if (S.creation && S.creation.feePayer) {
+      const c = S.creation.feePayer;
+      const held = t.holders.find((h) => h.owner === c);
+      if (held) R.push({ lvl: 'mid', text: `Le signataire de la création détient encore ${pct(held.share)} de la supply.` });
+      const L = S.lists.get(c);
+      const sells = L ? L.items.filter((x) => x.type === 'Vente' && x.focusTokens && x.focusTokens[S.target] < 0) : [];
+      if (sells.length) R.push({ lvl: 'mid', text: `Le signataire de la création a vendu ce token dans ${sells.length} transaction${sells.length > 1 ? 's' : ''} parmi celles analysées.` });
+    }
+  }
+  for (const p of lookalikes()) R.push({ lvl: 'mid', text: `${p.fake.slice(0, 6)}…${p.fake.slice(-6)} imite ${p.real.slice(0, 6)}…${p.real.slice(-6)} (mêmes premiers caractères et même fin) et n'a envoyé que de la poussière : probable empoisonnement d'adresse. Ne copiez jamais une adresse depuis l'historique.` });
+  const creators = new Map();
+  for (const r of S.related.values()) creators.set(r.creator, (creators.get(r.creator) || 0) + 1);
+  for (const [c, n] of creators) R.push({ lvl: n >= 3 ? 'high' : 'mid', text: `${short(c)} a initialisé ${n} autre${n > 1 ? 's' : ''} token${n > 1 ? 's' : ''} dans les transactions analysées.` });
+  for (const w of S.W.values()) {
+    const f = w.origin && w.origin.funder;
+    if (f && (w.addr === S.target || (S.creation && w.addr === S.creation.feePayer))) {
+      const l = labelFor(f.funder);
+      R.push({ lvl: 'info', text: `${short(w.addr)} a été financé au départ ${l ? `par ${l.name} (retrait d'exchange)` : `par ${short(f.funder)}`}.` });
+    }
+  }
+  return R;
+}
+
+const tokName = (m) => (m === 'SOL' ? 'SOL' : KNOWN[m] ? KNOWN[m] : (S.meta[m] && nm(S.meta[m].symbol || S.meta[m].name, 16)) || (S.token && m === S.target && (S.token.symbol || S.token.name)) || short(m));
+
+// ---------------------------------------------------------------- rendering
+function typeLabel(d) {
+  return ({ token: `Token${d.name ? ` · ${d.name}${d.symbol ? ` (${d.symbol})` : ''}` : ''}`, wallet: d.accountExists === false ? 'Wallet (aucun compte actif)' : `Wallet · ${fmt(d.balance)} SOL`, signature: `Signature de transaction · ${d.status || ''}`,
+    exchange: `Exchange · ${d.label && d.label.name}`, program: `Programme${d.programName ? ` · ${d.programName}` : ''}`, 'program-account': `Compte de programme${d.ownerProgramName ? ` · ${d.ownerProgramName}` : ''}`, 'token-account': 'Compte de token' })[d.type] || d.type;
+}
+
+function addr(a, { full = false, inv = true, roleText = '' } = {}) {
+  if (!a) return '<span class="muted">—</span>';
+  const l = S && labelFor(a);
+  const tag = l ? `<span class="tag ${l.kind}">${esc(l.name)}</span>` : '';
+  return `<span class="addr">${tag}<a class="mono" href="${SOLSCAN.account(a)}" target="_blank" rel="noopener" title="${esc(a)}">${esc(full ? a : short(a, 5))}</a>`
+    + `<button class="mini" data-copy="${esc(a)}" title="Copier l'adresse" aria-label="Copier">${ICON.copy}</button>`
+    + (inv && a !== (S && S.target) ? `<button class="mini" data-inv="${esc(a)}" title="Lancer une investigation sur cette adresse" aria-label="Investiguer">${ICON.search}</button>` : '')
+    + (roleText ? `<em class="role">${esc(roleText)}</em>` : '') + '</span>';
+}
+function sigLink(s, n = 6) {
+  return `<span class="addr"><a class="mono" href="${SOLSCAN.tx(s)}" target="_blank" rel="noopener" title="Ouvrir sur Solscan">${esc(short(s, n))}</a><button class="mini" data-copy="${esc(s)}" title="Copier la signature" aria-label="Copier">${ICON.copy}</button></span>`;
+}
+const ICON = {
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>',
+};
+const CAT = {
+  verified: ['Transaction vérifiée', 'v'], direct: ['Relation directe', 'd'], indirect: ['Relation indirecte', 'i'], shared: ['Financement commun', 's'],
+  probable: ['Correspondance probable', 'p'], hypothesis: ['Hypothèse', 'h'], unknown: ['Information non concluante', 'u'],
+};
+const badge = (c) => `<span class="cat c-${CAT[c][1]}">${CAT[c][0]}</span>`;
+
+function render() {
+  if (!S) return;
+  renderHead();
+  const counts = {
+    transactions: S.txIndex.size, wallets: walletRows().length, tokens: S.related.size,
+    connections: edges().filter((e) => isKey(e.from) || isKey(e.to)).length, exchanges: exchangeFlows().length, evidence: relations().length,
+  };
+  for (const [k, v] of Object.entries(counts)) { const el = $(`[data-n="${k}"]`); if (el) el.textContent = v ? v : ''; }
+  const fn = TABS[S.tab];
+  const scroll = $('#panel').scrollTop;
+  $('#panel').innerHTML = fn ? fn() : '';
+  $('#panel').scrollTop = scroll;
+}
+
+function renderHead() {
+  const d = S.det;
+  let title = esc(short(S.q, 8)), sub = '';
+  if (S.token) { title = `${esc(nm(S.token.name || 'Token sans nom', 40))}${S.token.symbol ? ` <span class="muted">${esc(nm(S.token.symbol, 14))}</span>` : ''}`; sub = 'Token Solana'; }
+  else if (d && d.type === 'exchange') { title = esc(d.label.name); sub = `Exchange · ${esc(d.label.role)}`; }
+  else if (d) sub = esc(typeLabel(d));
+  const watchable = S.target && S.mode !== 'signature';
+  const watched = watchable && getWatch().some((w) => w.address === S.target);
+  $('#invHead').innerHTML = `<div class="ih-l">${S.token && S.token.image ? `<img class="tok-img" src="${esc(S.token.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<div><h2>${title}</h2>
+    <p class="muted">${sub}${S.target ? ` · ${addr(S.target, { full: true, inv: false })}` : ''}</p>${S.redirect ? `<p class="note">Compte de token ${esc(short(S.redirect.from))} : analyse de son propriétaire.</p>` : ''}</div></div>
+    <div class="ih-r">${watchable ? `<button class="btn ghost sm" data-watch="${esc(S.target)}" ${watched ? 'disabled' : ''}>${watched ? 'Surveillé' : 'Surveiller'}</button>` : ''}
+    <button class="btn ghost sm" data-rerun="1">Relancer</button></div>`;
+}
+
+function setTab(t) {
+  if (!S) return;
+  S.tab = t;
+  for (const b of $$('#tabs [data-tab]')) b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false');
+  render();
+}
+
+function empty(msg) { return `<div class="empty">${msg}</div>`; }
+function sectionHead(title, desc, csv) {
+  return `<div class="sec-head"><div><h3>${title}</h3>${desc ? `<p class="muted">${desc}</p>` : ''}</div>${csv ? `<button class="btn ghost sm" data-csv="${csv}">Télécharger CSV</button>` : ''}</div>`;
+}
+function running() { return S && !S.finished; }
+
+// ---------------- Overview
+function overview() {
+  const d = S.det;
+  if (!d) return empty('Détection en cours…');
+  if (!d.valid || !d.supported) return `<div class="alert ${d.valid ? 'warn' : 'err'}"><b>${d.valid ? 'Réseau non pris en charge' : 'Adresse invalide'}</b><p>${esc(d.message)}</p></div>`;
+  if (S.mode === 'signature') return txDetail(S.tx);
+  const keyW = [...S.W.values()].filter((w) => w.analyzed);
+  const creator = S.creation && S.creation.feePayer;
+  const ex = new Set(exchangeFlows().map((f) => f.ex));
+  const cards = [];
+  if (S.mode === 'token') {
+    cards.push(card('Token identifié', S.token ? `${esc(nm(S.token.name || '?', 22))} ${S.token.symbol ? `<span class="muted">${esc(nm(S.token.symbol, 10))}</span>` : ''}` : S.tokenErr ? '<span class="err-t">Erreur</span>' : '…', S.token ? `Supply ${fmt(S.token.supply)} · ${S.token.holderCount != null ? `${fmt(S.token.holderCount)} holders (${S.token.holderSource})` : 'nombre de holders inconnu'}` : esc(S.tokenErr || '')));
+    cards.push(card('Créateur identifié', creator ? addr(creator) : S.creation && S.creation.status === 'notReached' ? '<span class="warn-t">Non atteint</span>' : running() ? '…' : '<span class="muted">Inconnu</span>',
+      creator ? `Signataire de la création · ${fDate(S.creation.time)}${S.creation.launchpad ? ` · ${S.creation.launchpad}` : ''}` : S.creation && S.creation.status === 'notReached' ? (S.creation.limitedFrom ? `Token plus ancien que l'historique du fournisseur (depuis le ${fDate(S.creation.limitedFrom.time)})` : `${fmt(S.creation.scanned)} transactions remontées sans atteindre la création`) : ''));
+  } else {
+    const w = S.W.get(S.target);
+    cards.push(card(S.mode === 'exchange' ? 'Exchange' : 'Wallet', w && w.info ? `${fmt(w.info.balance)} SOL` : '…', w && w.info ? `${w.info.holdingsCount} token${w.info.holdingsCount > 1 ? 's' : ''} détenu${w.info.holdingsCount > 1 ? 's' : ''}` : ''));
+    const f = w && w.origin && w.origin.funder;
+    const o = w && w.origin;
+    cards.push(card(f && f.partial ? 'Plus ancien financement visible' : 'Premier financement', f ? addr(f.funder) : o && o.reached === false ? '<span class="warn-t">Non atteint</span>' : running() ? '…' : '<span class="muted">Inconnu</span>',
+      f ? `${fmt(f.amount)} SOL · ${fDate(f.time)}${f.partial ? ' · historique limité' : ''}` : o && o.providerEdge ? `Historique du fournisseur limité (depuis le ${fDate(o.limitedFrom.time)})` : o && o.reached === false ? `Plus de ${fmt(o.scanned)} transactions : augmentez la profondeur` : o && o.reached ? 'Aucun envoi de SOL significatif (> 0,001) dans les premières transactions' : o && o.error ? esc(o.error) : ''));
+  }
+  cards.push(card('Wallets associés', String(walletRows().length), `${keyW.length} analysé${keyW.length > 1 ? 's' : ''} en détail`, 'wallets'));
+  cards.push(card('Transactions analysées', fmt(S.txIndex.size), 'lues et décodées depuis la blockchain', 'transactions'));
+  cards.push(card('Autres tokens découverts', String(S.related.size), 'initialisés par les wallets analysés', 'tokens'));
+  cards.push(card('Exchanges identifiés', ex.size ? [...ex].map(esc).join(', ') : '0', `${exchangeFlows().length} dépôt${exchangeFlows().length > 1 ? 's' : ''} ou retrait${exchangeFlows().length > 1 ? 's' : ''}`, 'exchanges'));
+
+  const R = risks();
+  const T = S.token;
+  const st = window.__mfStatus;
+  const lim = st && st.onlyPublic ? `<div class="alert warn lim-b"><b>Mode gratuit : historique limité</b><p>Le RPC public utilisé ne garde que les transactions depuis le ${st.historyFrom ? fDT(st.historyFrom) : 'dernier jour ou deux'}, et ne donne pas la liste des holders. Les résultats ci-dessous sont réels mais incomplets pour les adresses plus anciennes. L'administrateur du site peut lever cette limite avec une clé Helius gratuite.</p></div>` : '';
+  return `${lim}<div class="cards">${cards.join('')}</div>
+  <div class="two">
+    <section class="box"><h3>Principaux constats</h3>${R.length ? `<ul class="risks">${R.map((r) => `<li class="r-${r.lvl}">${esc(r.text)}</li>`).join('')}</ul>` : `<p class="muted">${running() ? 'En attente des données…' : 'Aucun constat particulier dans les données analysées.'}</p>`}
+      <p class="muted small">Faits tirés des transactions lues. Ce ne sont pas des accusations : un constat se vérifie avec les preuves (onglet Evidence).</p></section>
+    ${T ? tokenBox(T) : walletBox()}
+  </div>
+  ${coverage()}`;
+}
+function card(k, v, sub, tab) {
+  return `<div class="card${tab ? ' link' : ''}"${tab ? ` data-tab="${tab}" role="button" tabindex="0"` : ''}><span class="k">${k}</span><b class="v">${v}</b>${sub ? `<span class="s">${sub}</span>` : ''}</div>`;
+}
+function tokenBox(T) {
+  const c = S.creation;
+  return `<section class="box"><h3>Fiche du token</h3><dl class="kv">
+    <dt>Mint address</dt><dd>${addr(T.mint, { full: false, inv: false })} <a class="small" href="${SOLSCAN.token(T.mint)}" target="_blank" rel="noopener">Solscan</a></dd>
+    <dt>Programme</dt><dd>${esc(T.program)} · ${T.decimals} décimales</dd>
+    <dt>Date de création</dt><dd>${c && c.time ? fDT(c.time) : c && c.status === 'notReached' ? '<span class="warn-t">non atteinte</span>' : '—'}</dd>
+    <dt>Initialisateur</dt><dd>${c && c.feePayer ? `${addr(c.feePayer)}<span class="muted small"> signataire et payeur des frais</span>` : '—'}</dd>
+    <dt>Mint authority initiale</dt><dd>${c && c.status === 'found' ? (c.initialMintAuthority ? addr(c.initialMintAuthority) : 'aucune') : '—'}</dd>
+    <dt>Mint authority actuelle</dt><dd>${T.mintAuthority ? addr(T.mintAuthority) : '<span class="ok-t">révoquée</span>'}</dd>
+    <dt>Freeze authority</dt><dd>${T.freezeAuthority ? addr(T.freezeAuthority) : '<span class="ok-t">aucune</span>'}</dd>
+    <dt>Holders</dt><dd>${T.holderCount != null ? `${fmt(T.holderCount)} <span class="muted small">source ${esc(T.holderSource)}</span>` : '<span class="muted">non disponible avec ce fournisseur</span>'}</dd>
+    <dt>Métadonnées</dt><dd class="muted">${esc(T.metaSource || 'non trouvées')}</dd></dl>
+    <details class="sub-d"><summary>Distribution : 20 plus gros comptes</summary>${T.holdersError ? `<p class="err-t">${esc(T.holdersError)}</p>` : holdersTable(T)}</details>
+    ${S.early.length ? `<details class="sub-d"><summary>Premiers acheteurs (${S.early.length})</summary>${earlyTable()}</details>` : ''}
+  </section>`;
+}
+function holdersTable(T) {
+  return `<table class="tbl"><thead><tr><th>#</th><th>Propriétaire</th><th>Type</th><th class="r">Quantité</th><th class="r">Part</th></tr></thead><tbody>${T.holders.map((h, i) => `<tr><td>${i + 1}</td><td>${addr(h.owner)}</td><td class="muted">${h.ownerKind === 'programme' ? `programme${h.ownerProgram ? ` (${esc(String(h.ownerProgram).slice(0, 18))})` : ''}` : esc(h.ownerKind)}</td><td class="r">${fmt(h.amount)}</td><td class="r">${pct(h.share)}</td></tr>`).join('')}</tbody></table>
+  <p class="muted small">« programme » = compte contrôlé par un programme (pool de liquidité, bonding curve…), pas un wallet personnel.</p>`;
+}
+function earlyTable() {
+  return `<table class="tbl"><thead><tr><th>Wallet</th><th>Quand</th><th class="r">Reçu</th><th>Transaction</th></tr></thead><tbody>${S.early.map((e) => `<tr><td>${addr(e.owner)}${e.sameTxAsCreation ? '<em class="role">dans la transaction de création</em>' : ''}${isProgramish(e.owner) ? `<em class="role">${esc(kindText(e.owner))} — pas un acheteur</em>` : ''}</td><td>${fDT(e.time)}</td><td class="r">${fmt(e.amount)}</td><td>${sigLink(e.sig)}</td></tr>`).join('')}</tbody></table>
+  <p class="muted small">Adresses dont le solde de ce token a augmenté dans les premières transactions. Les comptes de programme (bonding curve, pool) sont signalés : ce ne sont pas des acheteurs.</p>`;
+}
+function walletBox() {
+  const w = S.W.get(S.target);
+  if (!w || !w.info) return `<section class="box"><h3>Tokens détenus</h3><p class="muted">${w && w.infoErr ? esc(w.infoErr) : 'Chargement…'}</p></section>`;
+  const H = w.info.holdings.slice(0, 15);
+  return `<section class="box"><h3>Tokens détenus <span class="muted">${w.info.holdingsCount}</span></h3>${H.length ? `<table class="tbl"><tbody>${H.map((h) => `<tr><td><span title="${esc(h.name || '')}">${esc(nm(h.symbol || h.name || '', 22))}</span> ${addr(h.mint)}</td><td class="r">${fmt(h.amount)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Aucun token détenu.</p>'}
+  ${w.origin && w.origin.reached ? `<p class="muted small">Première transaction : ${fDT(w.origin.oldest && w.origin.oldest.time)} · ${fmt(w.origin.scanned)} transactions au total.</p>` : ''}</section>`;
+}
+function coverage() {
+  const items = [];
+  const st = window.__mfStatus;
+  if (st) items.push(`Sources : ${esc(st.providers.join(', '))}${st.onlyPublic ? ' (RPC public : historique limité, vitesse réduite)' : ''}. Métadonnées : ${st.helius ? 'Helius DAS, ' : ''}Jupiter.`);
+  items.push(`Profondeur : ${esc(S.depth.name)}.`);
+  if (st && st.historyFrom) items.push(`<b>Historique limité :</b> le fournisseur actuel ne garde que les transactions depuis le ${fDT(st.historyFrom)}. Tout ce qui est plus ancien est invisible ici. Une clé Helius (gratuite) lève cette limite.`);
+  for (const w of S.W.values()) if (w.analyzed) items.push(`${short(w.addr)} : ${w.scanned} transaction${w.scanned > 1 ? 's' : ''} lue${w.scanned > 1 ? 's' : ''}${w.histDone ? ' (historique complet)' : w.histLimited ? ' (tout l\'historique gardé par le fournisseur)' : ' (les plus récentes seulement)'}.`);
+  return `<details class="box cov"><summary>Couverture et limites de cette analyse</summary><ul>${items.map((i) => `<li>${i}</li>`).join('')}
+    <li>Les autres tokens créés ne sont cherchés que dans les transactions lues : un historique incomplet peut en manquer.</li>
+    <li>Les libellés d'exchanges sont des libellés publics d'explorateurs ; la liste n'est pas exhaustive.</li></ul></details>`;
+}
+
+// ---------------- Transactions
+function txMain(t, focus) {
+  const ofToken = t.transfers.filter((x) => x.asset === focus);
+  const mine = ofToken.length ? ofToken : t.transfers.filter((x) => (x.from === focus || x.to === focus) && !isDust(x));
+  const pool = mine.length ? mine : t.transfers;
+  return pool.slice().sort((a, b) => (b.asset === 'SOL') - (a.asset === 'SOL') || (b.amount || 0) - (a.amount || 0))[0] || null;
+}
+function transactions() {
+  const focusList = [...S.lists.keys()].filter((k) => S.lists.get(k).items.length);
+  if (!focusList.length) return empty(running() ? 'Récupération des transactions…' : 'Aucune transaction récupérée.');
+  const focus = S.txFocus && S.lists.has(S.txFocus) ? S.txFocus : focusList[0];
+  S.txFocus = focus;
+  const L = S.lists.get(focus);
+  const failed = L.items.filter((t) => !t.ok).length;
+  const shown = S.showFailed ? L.items : L.items.filter((t) => t.ok);
+  const rows = shown.map((t) => {
+    const m = txMain(t, focus);
+    const delta = t.focusSol ? `<span class="${t.focusSol > 0 ? 'pos' : 'neg'}">${t.focusSol > 0 ? '+' : ''}${fmt(t.focusSol)} SOL</span>`
+      : t.trader && t.traderDelta ? `<span class="muted">${short(t.trader)} ${t.traderDelta > 0 ? '+' : ''}${fmt(t.traderDelta)}</span>` : '';
+    return `<tr class="${t.ok ? '' : 'failed'}"><td>${fDate(t.time)}</td><td class="muted">${fTime(t.time)}</td><td><span class="ty">${esc(t.ok ? t.type : 'Échouée')}</span></td>
+      <td>${m ? addr(m.from) : '—'}</td><td>${m ? addr(m.to) : '—'}</td><td class="r">${m ? fmt(m.amount) : '—'}${delta ? `<div class="small">${delta}</div>` : ''}</td><td>${m ? esc(tokName(m.asset)) : '—'}</td>
+      <td class="r muted">${fmt(t.fee)}</td><td>${sigLink(t.signature)}${t.transfers.length > 1 ? `<button class="link small" data-txd="${t.signature}">+${t.transfers.length - 1}</button>` : ''}</td></tr>`;
+  }).join('');
+  const sel = focusList.length > 1 ? `<label class="small">Historique de <select id="txFocus">${focusList.map((k) => `<option value="${k}" ${k === focus ? 'selected' : ''}>${esc(k === S.target ? `${short(k)} (analysée)` : short(k))}</option>`).join('')}</select></label>` : '';
+  return `${sectionHead('Transactions', 'Chaque ligne est une transaction lue sur Solana. Le montant affiché est le mouvement principal ; « +n » montre les autres.', 'transactions')}
+  <div class="toolbar">${sel}<span class="muted small">${L.items.length} transaction${L.items.length > 1 ? 's' : ''}${L.done ? ' · historique complet' : ''}${failed ? ` · <label><input type="checkbox" id="showFailed" ${S.showFailed ? 'checked' : ''}> afficher les ${failed} échouée${failed > 1 ? 's' : ''}</label>` : ''}</span></div>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Heure</th><th>Type</th><th>Source</th><th>Destination</th><th class="r">Montant</th><th>Actif</th><th class="r">Frais</th><th>Signature</th></tr></thead><tbody>${rows}</tbody></table></div>
+  ${!L.done && L.cursor ? `<div class="more"><button class="btn ghost" data-more="${focus}" ${S.busyMore ? 'disabled' : ''}>${S.busyMore ? 'Chargement…' : 'Charger 50 transactions plus anciennes'}</button></div>` : ''}
+  <div id="txd"></div>`;
+}
+function txDetail(t) {
+  if (!t) return empty(running() ? 'Lecture de la transaction…' : 'Transaction introuvable.');
+  return `<section class="box"><div class="sec-head"><h3>Transaction ${t.ok ? '<span class="ok-t">réussie</span>' : '<span class="err-t">échouée</span>'}</h3><a class="btn ghost sm" href="${SOLSCAN.tx(t.signature)}" target="_blank" rel="noopener">Ouvrir sur Solscan</a></div>
+  <dl class="kv"><dt>Signature</dt><dd>${sigLink(t.signature, 12)}</dd><dt>Date</dt><dd>${fDT(t.time)}</dd><dt>Slot</dt><dd class="mono">${esc(t.slot)}</dd><dt>Payeur des frais</dt><dd>${addr(t.feePayer)}</dd>
+  <dt>Signataires</dt><dd>${t.signers.map((s) => addr(s)).join(' ')}</dd><dt>Frais</dt><dd>${fmt(t.fee)} SOL</dd><dt>Programmes</dt><dd>${t.programs.map((p) => esc(p.name)).join(', ') || '—'}${t.unknownPrograms.length ? ` <span class="muted">+ ${t.unknownPrograms.length} non identifié${t.unknownPrograms.length > 1 ? 's' : ''}</span>` : ''}</dd></dl>
+  ${t.createdMints.length ? `<p class="note">Cette transaction initialise ${t.createdMints.length} token${t.createdMints.length > 1 ? 's' : ''} : ${t.createdMints.map((c) => addr(c.mint)).join(' ')}</p>` : ''}
+  <h4>Mouvements (${t.transfers.length})</h4>${transfersTable(t.transfers)}
+  ${Object.keys(t.tokenChanges || {}).length ? `<h4>Variations de soldes de tokens</h4><table class="tbl"><tbody>${Object.entries(t.tokenChanges).flatMap(([o, ch]) => Object.entries(ch).map(([m, d]) => `<tr><td>${addr(o)}</td><td>${esc(tokName(m))}</td><td class="r ${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '+' : ''}${fmt(d)}</td></tr>`)).join('')}</tbody></table>` : ''}</section>`;
+}
+function transfersTable(T) {
+  if (!T.length) return '<p class="muted">Aucun transfert de SOL ou de token lisible.</p>';
+  return `<table class="tbl"><thead><tr><th>Type</th><th>De</th><th>Vers</th><th class="r">Montant</th><th>Actif</th></tr></thead><tbody>${T.map((x) => `<tr><td class="muted">${x.kind === 'mint' ? 'Création d\'unités' : x.kind === 'burn' ? 'Destruction' : x.inner ? 'Transfert (interne)' : 'Transfert'}</td><td>${addr(x.from)}</td><td>${addr(x.to)}</td><td class="r">${fmt(x.amount)}</td><td>${esc(tokName(x.asset))}${x.wrapped ? ' <span class="muted small">(wSOL)</span>' : ''}</td></tr>`).join('')}</tbody></table>`;
+}
+
+// ---------------- Wallets
+function walletRows() {
+  if (!S) return [];
+  const rows = new Map();
+  const add = (a, r, ev) => { if (!a || a === S.target) return; const x = rows.get(a) || { addr: a, roles: new Set(), sigs: [], in: 0, out: 0 }; if (r) x.roles.add(r); if (ev) x.sigs.push(...ev); rows.set(a, x); };
+  for (const w of S.W.values()) for (const r of w.roles) add(w.addr, r);
+  const CC = S.mode === 'token' ? (S.creation && S.creation.feePayer) : S.target;
+  if (CC && S.mode !== 'signature') for (const c of counterparties(CC)) {
+    const x = rows.get(c.addr) || { addr: c.addr, roles: new Set(), sigs: [], in: 0, out: 0 };
+    x.in = c.in; x.out = c.out; x.sigs.push(...c.sigs);
+    const who = CC === S.target ? 'l\'adresse' : 'le créateur';
+    if (c.in > 0) x.roles.add(`A envoyé des fonds à ${who}`);
+    if (c.out > 0) x.roles.add(`A reçu des fonds ${CC === S.target ? 'de l\'adresse' : 'du créateur'}`);
+    if (!c.in && !c.out) x.roles.add('Échange de tokens direct');
+    rows.set(c.addr, x);
+  }
+  for (const f of fanouts()) for (const x of f.to) add(x.addr, `Reçu ${fmt(f.amount)} SOL comme ${f.to.length - 1} autres`, [x.sig]);
+  for (const r of relations()) if (r.cat === 'indirect') add(r.b, 'Relation indirecte', r.sigs);
+  for (const r of relations()) if (r.cat === 'shared') for (const w of r.b.split(',')) add(w, 'Financement commun');
+  return [...rows.values()].filter((x) => labelKind(x.addr) !== 'program' && !isProgramish(x.addr));
+}
+const ROLE_HELP = {
+  'Financeur initial': 'A envoyé le tout premier SOL reçu par un wallet analysé.',
+  'Créateur (signataire de la création)': 'A signé et payé la transaction qui a créé le token.',
+  'Premier acheteur': 'A reçu ce token dans les toutes premières transactions.',
+  'Top holder': 'Fait partie des 20 plus gros détenteurs actuels.',
+  'Relation indirecte': 'A reçu des fonds d\'une adresse elle-même connectée à l\'adresse analysée.',
+  'Financement commun': 'A reçu son premier SOL de la même source qu\'un autre wallet analysé.',
+};
+function wallets() {
+  const rows = walletRows();
+  if (!rows.length) return empty(running() ? 'Recherche des wallets associés…' : 'Aucun wallet associé trouvé dans les transactions analysées.');
+  rows.sort((a, b) => (isKey(b.addr) - isKey(a.addr)) || (b.in + b.out) - (a.in + a.out) || b.roles.size - a.roles.size);
+  return `${sectionHead('Wallets', 'Adresses découvertes et la raison de leur présence. Un lien financier ne signifie pas que deux wallets appartiennent à la même personne.', 'wallets')}
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Adresse</th><th>Pourquoi elle apparaît</th><th class="r">${S.mode === 'token' ? 'Reçu du créateur' : 'Reçu de l\'adresse'}</th><th class="r">${S.mode === 'token' ? 'Envoyé au créateur' : 'Envoyé à l\'adresse'}</th><th class="r">Preuves</th><th>Analyse</th></tr></thead><tbody>${rows.slice(0, 300).map((r) => {
+    const w = S.W.get(r.addr);
+    return `<tr><td>${addr(r.addr)}</td><td>${[...r.roles].map((x) => `<span class="pill" title="${esc(ROLE_HELP[x] || '')}">${esc(x)}</span>`).join(' ')}</td><td class="r">${r.out ? `${fmt(r.out)} SOL` : '—'}</td><td class="r">${r.in ? `${fmt(r.in)} SOL` : '—'}</td>
+    <td class="r">${r.sigs.length ? `${new Set(r.sigs).size} tx` : '—'}</td><td>${w && w.analyzed ? `<span class="ok-t small">analysé · ${w.scanned} tx</span>` : `<button class="link small" data-expand="${r.addr}">Analyser ce wallet</button>`}</td></tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+
+// ---------------- Related tokens
+function relatedTokens() {
+  const R = [...S.related.values()].sort((a, b) => (b.time || 0) - (a.time || 0));
+  const scanned = [...S.W.values()].filter((w) => w.analyzed);
+  const intro = `Tokens initialisés dans des transactions signées par les wallets analysés (${scanned.map((w) => `${short(w.addr)} : ${w.scanned} tx${w.histDone ? ', complet' : w.histLimited ? ', historique limité' : ''}`).join(' · ') || 'aucun wallet analysé'}).${window.__mfStatus && window.__mfStatus.historyFrom ? ` Fournisseur limité aux transactions depuis le ${fDT(window.__mfStatus.historyFrom)} : les tokens plus anciens n'apparaissent pas.` : ''}`;
+  if (!R.length) return `${sectionHead('Related Tokens', intro)}${empty(running() ? 'Recherche des autres tokens créés…' : 'Aucun autre token créé dans les transactions analysées. Augmentez la profondeur ou analysez d\'autres wallets pour élargir la recherche.')}`;
+  return `${sectionHead('Related Tokens', intro, 'tokens')}
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Token</th><th>Mint address</th><th>Créé le</th><th>Initialisateur</th><th>Wallet associé</th><th>Plateforme</th><th>Transaction</th><th></th></tr></thead><tbody>${R.map((r) => {
+    const m = S.meta[r.mint] || {};
+    return `<tr><td><b title="${esc(m.name || '')}">${m.name ? esc(nm(m.name)) : '<span class="muted">Nom inconnu</span>'}</b> <span class="muted">${esc(nm(m.symbol || '', 12))}</span></td><td>${addr(r.mint, { inv: false })}</td><td>${fDT(r.time)}</td><td>${addr(r.feePayer)}</td><td>${addr(r.creator)}</td><td class="muted">${esc(r.launchpad || '—')}</td><td>${sigLink(r.sig)}</td>
+    <td><button class="btn ghost sm" data-inv="${r.mint}">Investiguer</button></td></tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+
+// ---------------- Connections
+function connections() {
+  const E = edges().filter((e) => isKey(e.from) || isKey(e.to)).sort((a, b) => b.sol - a.sol || b.count - a.count);
+  if (!E.length) return empty(running() ? 'Construction des connexions…' : 'Aucune connexion directe dans les transactions analysées.');
+  return `${sectionHead('Connections', 'Transferts directs entre les wallets analysés et leurs contreparties, regroupés par sens. Chaque ligne renvoie aux transactions qui la prouvent.', 'connections')}
+  ${graphSvg(E.slice(0, 40))}
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>De</th><th>Vers</th><th class="r">SOL</th><th>Tokens</th><th class="r">Transactions</th><th>Période</th><th>Preuve</th></tr></thead><tbody>${E.slice(0, 400).map((e) => `<tr><td>${addr(e.from)}</td><td>${addr(e.to)}</td><td class="r">${e.sol ? fmt(e.sol) : '—'}</td><td>${Object.entries(e.tokens).slice(0, 3).map(([m, v]) => `${fmt(v)} ${esc(tokName(m))}`).join('<br>') || '—'}</td><td class="r">${e.count}</td><td class="small">${e.first !== Infinity ? `${fDate(e.first)}${e.last !== e.first ? ` → ${fDate(e.last)}` : ''}` : '—'}</td><td>${sigLink(e.sigs[0])}${e.sigs.length > 1 ? ` <span class="muted small">+${e.sigs.length - 1}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function graphSvg(E) {
+  const center = S.mode === 'token' && S.creation && S.creation.feePayer ? S.creation.feePayer : S.target;
+  const nodes = new Map(); nodes.set(center, { a: center });
+  for (const e of E) { nodes.set(e.from, nodes.get(e.from) || { a: e.from }); nodes.set(e.to, nodes.get(e.to) || { a: e.to }); }
+  const list = [...nodes.values()].slice(0, 30);
+  const W = 860, H = 420, cx = W / 2, cy = H / 2;
+  const others = list.filter((n) => n.a !== center);
+  const ring1 = others.filter((n) => E.some((e) => (e.from === center && e.to === n.a) || (e.to === center && e.from === n.a)));
+  const ring2 = others.filter((n) => !ring1.includes(n));
+  const place = (arr, r) => arr.forEach((n, i) => { const ang = (i / arr.length) * Math.PI * 2 - Math.PI / 2; n.x = cx + Math.cos(ang) * r * 1.9; n.y = cy + Math.sin(ang) * r; });
+  nodes.get(center).x = cx; nodes.get(center).y = cy;
+  place(ring1, 120); place(ring2, 185);
+  const pos = (a) => nodes.get(a);
+  const maxSol = Math.max(1, ...E.map((e) => e.sol));
+  const lines = E.filter((e) => pos(e.from) && pos(e.to) && pos(e.from).x != null && pos(e.to).x != null).map((e) => {
+    const a = pos(e.from), b = pos(e.to);
+    return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke-width="${1 + 3 * Math.sqrt(e.sol / maxSol)}" marker-end="url(#arr)"><title>${esc(short(e.from))} → ${esc(short(e.to))} · ${fmt(e.sol)} SOL · ${e.count} tx</title></line>`;
+  }).join('');
+  const circles = list.filter((n) => n.x != null).map((n) => {
+    const l = labelFor(n.a); const k = n.a === center ? 'c' : l && l.kind === 'exchange' ? 'x' : isKey(n.a) ? 'k' : isProgramish(n.a) ? 'p' : '';
+    return `<g class="n ${k}" data-inv="${n.a}" role="button" tabindex="0"><circle cx="${n.x}" cy="${n.y}" r="${n.a === center ? 11 : 7}"><title>${esc(n.a)}</title></circle><text x="${n.x}" y="${n.y + (n.a === center ? 26 : 19)}">${esc(l ? l.name : short(n.a, 3))}</text></g>`;
+  }).join('');
+  return `<figure class="graph"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Graphe des transferts directs"><defs><marker id="arr" viewBox="0 0 10 10" refX="16" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 10 5 0 10z"/></marker></defs><g class="ls">${lines}</g>${circles}</svg>
+  <figcaption class="muted small">Centre : ${esc(short(center))}. Orange : adresse principale · blanc : wallets analysés · gris : contreparties · bleu-gris : exchanges. Épaisseur = SOL transférés. Cliquez un point pour l'investiguer.</figcaption></figure>`;
+}
+
+// ---------------- Exchanges
+function exchanges() {
+  const F = exchangeFlows();
+  const M = exchangeMatches();
+  const intro = 'Dépôts et retraits entre les wallets analysés et des adresses d\'exchanges connues. Une fois les fonds sur un exchange, la blockchain ne permet plus de savoir à quel client ils appartiennent.';
+  if (!F.length) return `${sectionHead('Exchanges', intro)}${empty(running() ? 'Recherche des flux vers les exchanges…' : 'Aucun dépôt ni retrait vers un exchange connu dans les transactions analysées.')}`;
+  return `${sectionHead('Exchanges', intro, 'exchanges')}
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sens</th><th>Exchange</th><th>Source</th><th>Destination</th><th class="r">Montant</th><th>Actif</th><th>Date</th><th>Preuve</th></tr></thead><tbody>${F.map((f) => `<tr><td><span class="pill ${f.dir === 'Dépôt' ? 'dep' : 'wd'}">${f.dir}</span></td><td>${esc(f.ex)}</td><td>${addr(f.from)}</td><td>${addr(f.to)}</td><td class="r">${fmt(f.amount)}</td><td>${esc(tokName(f.asset))}</td><td>${fDT(f.time)}</td><td>${sigLink(f.sig)}</td></tr>`).join('')}</tbody></table></div>
+  <section class="box"><h3>Points de rupture de traçabilité</h3><ul class="risks">${[...new Set(F.filter((f) => f.dir === 'Dépôt').map((f) => f.ex))].map((e) => `<li class="r-info">Fonds déposés sur ${esc(e)} : leur suite n'est pas visible on-chain (registres internes de l'exchange, non publics).</li>`).join('') || '<li class="r-info">Aucun dépôt : pas de rupture liée à un exchange.</li>'}</ul></section>
+  <section class="box"><h3>Correspondances temporelles et de montant ${M.length ? `<span class="muted">${M.length}</span>` : ''}</h3>
+  <p class="muted small">Recherche d'un retrait du même exchange vers un autre wallet analysé, dans les 48 h suivant un dépôt, à 2 % près. Ces correspondances sont des hypothèses : des montants et des horaires proches ne prouvent pas que ce sont les mêmes fonds.</p>
+  ${M.length ? `<table class="tbl"><thead><tr><th>Dépôt</th><th>Retrait</th><th>Écart</th><th>Preuves</th></tr></thead><tbody>${M.map((m) => `<tr><td>${addr(m.dep.from)} ${fmt(m.dep.amount)} SOL · ${fDT(m.dep.time)}</td><td>${addr(m.wd.to)} ${fmt(m.wd.amount)} SOL · ${fDT(m.wd.time)}</td><td>${(m.diff * 100).toFixed(2)} % · ${esc(m.gap)}</td><td>${sigLink(m.dep.sig)} ${sigLink(m.wd.sig)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Aucune correspondance parmi les wallets analysés.</p>'}</section>`;
+}
+
+// ---------------- Deep trace
+function trace() {
+  const T = S.trace;
+  const start = S.mode === 'token' ? (S.creation && S.creation.feePayer) || null : S.target;
+  if (S.mode === 'signature' || S.mode === 'program') return empty('Le Deep Trace part d\'un wallet. Ouvrez un wallet de cette transaction avec le bouton loupe pour le tracer.');
+  if (!start) return empty(running() ? 'En attente du créateur du token…' : 'Créateur du token non identifié : impossible de démarrer un traçage. Collez directement une adresse de wallet.');
+  const busy = T.busy ? 'disabled' : '';
+  return `${sectionHead('Deep Trace', `Reconstitue des chemins de fonds, transaction par transaction, à partir de ${short(start)}. Chaque saut est une transaction vérifiable ; le traçage s'arrête aux exchanges, aux bridges et aux programmes.`)}
+  <div class="trace-tools">
+    <div class="tool"><h4>Remonter l'origine des fonds</h4><p class="muted small">Premier financeur, puis le financeur de ce financeur, etc.</p>
+      <div class="row"><label class="small">Profondeur <select id="tfDepth">${[2, 3, 4, 5, 6].map((n) => `<option ${n === 4 ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn primary sm" data-trace="funding" data-from="${start}" ${busy}>Remonter</button></div></div>
+    <div class="tool"><h4>Suivre les sorties</h4><p class="muted small">Plus gros envois de SOL, puis où ces fonds sont repartis.</p>
+      <div class="row"><label class="small">Sauts <select id="toDepth">${[1, 2, 3].map((n) => `<option ${n === 2 ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label class="small">Branches <select id="toFan">${[1, 2, 3].map((n) => `<option ${n === 2 ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn primary sm" data-trace="out" data-from="${start}" ${busy}>Suivre</button></div></div>
+    <div class="tool"><h4>Chemin vers une autre adresse</h4><p class="muted small">Cherche un chemin de transferts dans les données déjà récupérées.</p>
+      <div class="row"><input id="tpTo" class="inp mono" placeholder="Adresse de destination" spellcheck="false"><button class="btn primary sm" data-trace="path" data-from="${start}" ${busy}>Chercher</button></div></div>
+  </div>
+  ${T.funding ? traceFunding(T.funding) : ''}${T.out ? traceOut(T.out) : ''}${T.path ? tracePath(T.path) : ''}`;
+}
+function hopRow(h) {
+  return `<li><div class="hop-a">${addr(h.addr)}</div>${h.via ? `<div class="hop-e"><span>${fmt(h.amount)} SOL</span><span class="muted">${fDT(h.time)}</span>${sigLink(h.sig, 5)}</div>` : ''}</li>`;
+}
+function traceFunding(F) {
+  return `<section class="box"><h3>Origine des fonds ${F.busy ? '<i class="spin"></i>' : ''}</h3><ol class="chain up">${F.hops.map((h) => `<li><div class="hop-a">${addr(h.addr)}</div>${h.funder ? `<div class="hop-e">a été financé par ↓ · <span>${fmt(h.funder.amount)} SOL</span> <span class="muted">${fDT(h.funder.time)}</span> ${sigLink(h.funder.sig, 5)}</div>` : ''}</li>`).join('')}</ol>
+  ${F.stop ? `<p class="stop">${esc(F.stop)}</p>` : ''}${F.note ? `<p class="muted small">${esc(F.note)}</p>` : ''}</section>`;
+}
+function traceOut(O) {
+  const node = (n) => `<li>${n.edge ? `<div class="hop-e">${fmt(n.edge.amount)} SOL · <span class="muted">${fDT(n.edge.time)}</span> ${sigLink(n.edge.sig, 5)}</div>` : ''}<div class="hop-a">${addr(n.addr)}${n.stop ? `<em class="stop-i">${esc(n.stop)}</em>` : ''}</div>${n.kids && n.kids.length ? `<ul>${n.kids.map(node).join('')}</ul>` : ''}</li>`;
+  return `<section class="box"><h3>Suivi des sorties ${O.busy ? '<i class="spin"></i>' : ''}</h3><ul class="tree">${node(O.root)}</ul><p class="muted small">${esc(O.note || '')}</p></section>`;
+}
+function tracePath(P) {
+  if (P.error) return `<section class="box"><h3>Chemin</h3><p class="err-t">${esc(P.error)}</p></section>`;
+  if (!P.path) return `<section class="box"><h3>Chemin</h3><p class="muted">Aucun chemin de transferts entre ${short(P.from)} et ${short(P.to)} dans les ${P.nodes} adresses et ${P.edges} liens récupérés.</p>
+    <p class="small">Le chemin peut exister plus loin : analysez d'autres wallets (onglet Wallets) ou lancez « Suivre les sorties », puis réessayez.</p></section>`;
+  return `<section class="box"><h3>Chemin trouvé : ${P.path.length} saut${P.path.length > 1 ? 's' : ''}</h3><ol class="chain">${hopRow({ addr: P.from })}${P.path.map((e) => hopRow({ addr: e.to, via: true, amount: e.sol, time: e.last, sig: e.sigs[0] })).join('')}</ol>
+  <p class="muted small">Chaque saut est un transfert réel (sens de l'argent respecté). ${P.path.length > 1 ? `Intermédiaires : ${P.path.slice(0, -1).map((e) => short(e.to)).join(', ')}.` : ''}</p></section>`;
+}
+
+async function runFundingTrace(from, depth) {
+  const run = S.run, T = S.trace;
+  T.busy = true; T.funding = { hops: [{ addr: from }], busy: true, stop: '' }; render();
+  try {
+    let cur = from;
+    for (let i = 0; i < depth; i++) {
+      const lab = labelFor(cur);
+      if (lab && lab.kind === 'exchange') { T.funding.stop = `Rupture de traçabilité : ${lab.name} est un exchange. On ne peut pas savoir quel client a retiré ces fonds.`; break; }
+      const w = W(cur);
+      if (!w.origin || !w.origin.funder && w.origin.reached !== true) {
+        const st = step(`Deep Trace : premier financement de ${short(cur)}`);
+        const o = await findOrigin(cur, S.depth.walletOrigin, run, st, 12);
+        w.origin = { ...o, funder: o.reached || o.providerEdge ? funderFrom(cur, o.first) : null };
+        if (w.origin.funder && o.providerEdge) w.origin.funder.partial = true;
+        if (!o.reached && !o.providerEdge) { st.warn(`Début non atteint (${fmt(o.scanned)} transactions)`); T.funding.stop = `Arrêt : l'historique de ${short(cur)} est trop long pour atteindre sa première transaction à cette profondeur.`; break; }
+        st.done(w.origin.funder ? `Financé par ${short(w.origin.funder.funder)}` : 'Aucun transfert SOL entrant au début');
+      }
+      const f = w.origin.funder;
+      if (w.origin.providerEdge && !f) { T.funding.stop = `Arrêt : l'historique gardé par le fournisseur (depuis le ${fDT(w.origin.limitedFrom.time)}) ne montre pas d'où viennent les fonds de ${short(cur)}.`; break; }
+      if (!f) { T.funding.stop = `Arrêt : aucun transfert de SOL entrant trouvé dans les premières transactions de ${short(cur)} (financé autrement, par exemple via un token ou un programme).`; break; }
+      role(f.funder, 'Financeur (Deep Trace)');
+      T.funding.hops[T.funding.hops.length - 1].funder = f;
+      if (f.partial) T.funding.note = 'Historique du fournisseur limité : certains sauts sont « le plus ancien financement visible », pas forcément le premier.';
+      if (T.funding.hops.some((h) => h.addr === f.funder)) { T.funding.stop = 'Boucle détectée : cette adresse apparaît déjà dans la chaîne.'; break; }
+      T.funding.hops.push({ addr: f.funder });
+      cur = f.funder; render();
+      if (i === depth - 1) T.funding.stop = `Profondeur maximale (${depth}) atteinte.`;
+    }
+  } catch (e) { if (!(e instanceof Cancelled)) T.funding.stop = `Erreur : ${e.message}`; }
+  T.funding.busy = false; T.busy = false; render();
+}
+
+async function runOutTrace(from, depth, fan) {
+  const run = S.run, T = S.trace;
+  T.busy = true;
+  const root = { addr: from, kids: [] };
+  T.out = { root, busy: true, note: '' }; render();
+  let count = 0;
+  const visited = new Set([from]);
+  async function expand(node, level) {
+    if (level >= depth) return;
+    const lab = labelFor(node.addr);
+    if (lab) { node.stop = lab.kind === 'exchange' ? `${lab.name} : rupture de traçabilité` : `${lab.name} (programme)`; return; }
+    const w = W(node.addr);
+    if (!S.lists.has(node.addr) || S.lists.get(node.addr).items.length < 30) {
+      const st = step(`Deep Trace : sorties de ${short(node.addr)}`);
+      try { const r = await fetchHistory(node.addr, 50, run, st); st.done(`${r.got} transactions`); w.scanned = r.got; } catch (e) { if (e instanceof Cancelled) throw e; st.fail(e); node.stop = 'Erreur de lecture'; return; }
+    }
+    const outs = [];
+    for (const t of S.lists.get(node.addr).items) for (const tr of t.transfers) {
+      if (t.ok && tr.from === node.addr && tr.asset === 'SOL' && tr.to && tr.to !== node.addr && tr.amount >= 0.01 && tr.kind === 'transfer') outs.push({ to: tr.to, amount: tr.amount, time: t.time, sig: t.signature });
+    }
+    outs.sort((a, b) => b.amount - a.amount);
+    try { await classifyAddrs(outs.slice(0, 40).map((o) => o.to), run); } catch (e) { if (e instanceof Cancelled) throw e; }
+    const picked = [];
+    let skipped = 0;
+    for (const o of outs) {
+      if (picked.length >= fan) break;
+      if (picked.some((p) => p.to === o.to)) continue;
+      if (isProgramish(o.to)) { skipped++; continue; } // pools / bonding curves: the money is traded, not sent to a person
+      picked.push(o);
+    }
+    if (!picked.length) { node.stop = skipped ? 'Seulement des envois vers des pools ou programmes (achats / ventes)' : 'Aucun envoi de SOL vers un wallet dans les transactions lues'; return; }
+    for (const o of picked) {
+      const kid = { addr: o.to, edge: o, kids: [] };
+      node.kids.push(kid); count++;
+      if (visited.has(o.to)) { kid.stop = 'Déjà visité (boucle)'; continue; }
+      visited.add(o.to); render();
+      if (count > 24) { kid.stop = 'Limite de 25 adresses atteinte'; continue; }
+      await expand(kid, level + 1);
+    }
+  }
+  try { await expand(root, 0); T.out.note = `Basé sur les 50 dernières transactions de chaque adresse ; seuls les envois ≥ 0,01 SOL vers des wallets sont suivis (les pools et bonding curves, qui correspondent à des achats, sont ignorés). ${count} adresse${count > 1 ? 's' : ''} explorée${count > 1 ? 's' : ''}.`; }
+  catch (e) { if (!(e instanceof Cancelled)) T.out.note = `Erreur : ${e.message}`; }
+  T.out.busy = false; T.busy = false; render();
+}
+
+function runPath(from, to) {
+  const T = S.trace;
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(to)) { T.path = { error: 'Adresse de destination invalide.' }; render(); return; }
+  const E = edges();
+  const adj = new Map();
+  for (const e of E) { if (!adj.has(e.from)) adj.set(e.from, []); adj.get(e.from).push(e); }
+  const prev = new Map([[from, null]]);
+  const q = [from];
+  while (q.length) {
+    const a = q.shift();
+    if (a === to) break;
+    for (const e of adj.get(a) || []) if (!prev.has(e.to)) { prev.set(e.to, e); q.push(e.to); }
+  }
+  let path = null;
+  if (prev.has(to)) { path = []; let c = to; while (prev.get(c)) { const e = prev.get(c); path.unshift(e); c = e.from; } }
+  T.path = { from, to, path, nodes: new Set(E.flatMap((e) => [e.from, e.to])).size, edges: E.length };
+  render();
+}
+
+// ---------------- Evidence
+function evidence() {
+  const R = relations();
+  if (!R.length) return empty(running() ? 'Collecte des preuves…' : 'Aucune relation établie dans les données analysées.');
+  const order = ['verified', 'direct', 'shared', 'indirect', 'probable', 'hypothesis', 'unknown'];
+  R.sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat) || (b.time || 0) - (a.time || 0));
+  const legend = order.map((c) => `<li>${badge(c)} <span class="muted small">${({ verified: 'fait lu directement dans une transaction', direct: 'transfert entre deux adresses', indirect: 'lien via une adresse intermédiaire', shared: 'même source de premier financement', probable: 'montants et horaires proches : hypothèse', hypothesis: 'déduction non vérifiée', unknown: 'information présente mais non concluante' })[c]}</span></li>`).join('');
+  return `${sectionHead('Evidence', 'Toutes les relations affichées dans l\'enquête, classées des faits vérifiés aux hypothèses, avec les transactions qui les prouvent.', 'evidence')}
+  <ul class="legend">${legend}</ul>
+  <div class="ev">${R.slice(0, 500).map((r) => `<article class="ev-i">${badge(r.cat)}<h4>${esc(r.title)}</h4><p>${esc(r.text)}</p>
+  <div class="ev-s">${[...new Set(r.sigs)].slice(0, 4).map((s) => sigLink(s)).join(' ')}${new Set(r.sigs).size > 4 ? `<span class="muted small">+${new Set(r.sigs).size - 4} autres</span>` : ''}</div></article>`).join('')}</div>`;
+}
+
+const TABS = { overview, transactions, wallets, tokens: relatedTokens, connections, exchanges, trace, evidence };
+
+// ---------------------------------------------------------------- CSV
+function csv(kind) {
+  let cols = [], rows = [];
+  if (kind === 'transactions') {
+    const focus = S.txFocus; const L = S.lists.get(focus);
+    cols = ['date', 'heure', 'type', 'source', 'destination', 'montant', 'actif', 'variation_sol_adresse', 'frais_sol', 'statut', 'signature'];
+    rows = L.items.map((t) => { const m = txMain(t, focus); return [fDate(t.time), fTime(t.time), t.type, m && m.from, m && m.to, m && m.amount, m && (m.asset === 'SOL' ? 'SOL' : m.asset), t.focusSol, t.fee, t.ok ? 'ok' : 'échouée', t.signature]; });
+  } else if (kind === 'wallets') {
+    cols = ['adresse', 'raisons', 'sol_recu_de_l_adresse', 'sol_envoye_a_l_adresse', 'nb_transactions_preuve', 'libelle'];
+    rows = walletRows().map((r) => [r.addr, [...r.roles].join(' | '), r.out, r.in, new Set(r.sigs).size, (labelFor(r.addr) || {}).name]);
+  } else if (kind === 'tokens') {
+    cols = ['nom', 'symbole', 'mint', 'date_creation', 'initialisateur', 'wallet_associe', 'plateforme', 'signature'];
+    rows = [...S.related.values()].map((r) => [(S.meta[r.mint] || {}).name, (S.meta[r.mint] || {}).symbol, r.mint, r.time ? new Date(r.time * 1000).toISOString() : '', r.feePayer, r.creator, r.launchpad, r.sig]);
+  } else if (kind === 'connections') {
+    cols = ['de', 'vers', 'sol', 'tokens', 'nb_transactions', 'premiere', 'derniere', 'signatures'];
+    rows = edges().filter((e) => isKey(e.from) || isKey(e.to)).map((e) => [e.from, e.to, e.sol, Object.entries(e.tokens).map(([m, v]) => `${v} ${m}`).join(' | '), e.count, e.first !== Infinity ? new Date(e.first * 1000).toISOString() : '', e.last ? new Date(e.last * 1000).toISOString() : '', e.sigs.join(' ')]);
+  } else if (kind === 'exchanges') {
+    cols = ['sens', 'exchange', 'source', 'destination', 'montant', 'actif', 'date', 'signature'];
+    rows = exchangeFlows().map((f) => [f.dir, f.ex, f.from, f.to, f.amount, f.asset, f.time ? new Date(f.time * 1000).toISOString() : '', f.sig]);
+  } else if (kind === 'evidence') {
+    cols = ['categorie', 'titre', 'explication', 'adresse_a', 'adresse_b', 'signatures'];
+    rows = relations().map((r) => [CAT[r.cat][0], r.title, r.text, r.a, r.b, [...new Set(r.sigs)].join(' ')]);
+  }
+  const q = (v) => { const s = v == null ? '' : String(v); return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const body = [cols, ...rows].map((r) => r.map(q).join(',')).join('\n');
+  const blob = new Blob(['﻿' + body], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `memeforensic-${kind}-${(S.target || 'resultat').slice(0, 8)}-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ---------------------------------------------------------------- watchlist (real polling)
+const getWatch = () => store.get('watch', []);
+const setWatch = (w) => { store.set('watch', w); $('#watchCount').textContent = w.length; renderWatch(); };
+const getAlerts = () => store.get('alerts', []);
+function addWatch(address, name) {
+  const w = getWatch();
+  if (w.some((x) => x.address === address)) return;
+  if (w.length >= 10) { toast('Watchlist pleine (10 adresses maximum).'); return; }
+  w.push({ address, name: name || null, kind: S && S.mode === 'token' ? 'token' : 'wallet', added: Date.now(), latest: null, known: [], lastCheck: null, error: null });
+  setWatch(w); toast('Ajouté à la watchlist.'); pollWatch(); render();
+}
+function renderWatch() {
+  const w = getWatch();
+  $('#watchList').innerHTML = w.length ? `<ul class="wl">${w.map((x) => `<li><div><b>${esc(x.name || short(x.address, 5))}</b> <span class="muted small">${x.kind}</span><br><span class="muted small">${x.lastCheck ? `vérifié à ${new Date(x.lastCheck).toLocaleTimeString('fr-FR')}` : 'en attente'}${x.error ? ` · <span class="err-t">${esc(x.error)}</span>` : ''}</span></div>
+    <div><button class="mini" data-inv="${x.address}" title="Investiguer">${ICON.search}</button><button class="link small" data-unwatch="${x.address}">Retirer</button></div></li>`).join('')}</ul>` : '<p class="muted">Aucune adresse surveillée. Lancez une enquête puis cliquez « Surveiller ».</p>';
+  const A = getAlerts();
+  $('#alerts').innerHTML = A.length ? `<ul class="al">${A.slice(0, 80).map((a) => `<li class="a-${a.kind}"><b>${esc(a.title)}</b><span>${esc(a.text)}</span><span class="muted small">${new Date(a.at * 1000 || a.seen).toLocaleString('fr-FR')} · ${sigLink(a.sig)}</span></li>`).join('')}</ul><button class="link small" id="clearAlerts">Effacer les alertes</button>` : '<p class="muted small">Aucune alerte pour l\'instant.</p>';
+}
+let polling = false;
+async function pollWatch() {
+  if (polling) return; polling = true;
+  try {
+    const list = getWatch();
+    const th = Number($('#bigThreshold').value) || 10;
+    for (const x of list) {
+      try {
+        const d = await api('watch', { address: x.address, until: x.latest || '' });
+        x.error = null; x.lastCheck = Date.now();
+        if (!x.latest) { x.latest = d.latest; continue; }
+        if (d.latest) x.latest = d.latest;
+        const known = new Set(x.known || []);
+        const items = d.items.slice().reverse();
+        const burst = items.length >= 10;
+        for (const t of items) {
+          if (!t.ok) continue;
+          const name = x.name || short(x.address);
+          const big = t.transfers.find((tr) => tr.asset === 'SOL' && tr.amount >= th && (tr.from === x.address || tr.to === x.address || x.kind === 'token'));
+          const alerts = [];
+          if (t.type === 'Achat') alerts.push(['buy', `Achat · ${name}`, `${fmt(Math.abs(t.focusSol || 0))} SOL dépensés`]);
+          else if (t.type === 'Vente') alerts.push(['sell', `Vente · ${name}`, `${fmt(Math.abs(t.focusSol || 0))} SOL reçus`]);
+          else if (t.type === 'Création de token') alerts.push(['new', `Nouveau token créé · ${name}`, (t.createdMints || []).map((c) => short(c.mint)).join(', ')]);
+          else if (x.kind === 'token') alerts.push(['tx', `Transaction sur ${name}`, t.type]);
+          else alerts.push(['tx', `Nouvelle transaction · ${name}`, t.type]);
+          if (big) alerts.push(['big', `Transfert important · ${name}`, `${fmt(big.amount)} SOL de ${short(big.from)} vers ${short(big.to)}`]);
+          if (x.kind !== 'token') for (const tr of t.transfers) {
+            const o = tr.from === x.address ? tr.to : tr.to === x.address ? tr.from : null;
+            if (o && !known.has(o) && known.size) { alerts.push(['conn', `Nouvelle connexion · ${name}`, `Premier échange observé avec ${short(o)}`]); }
+            if (o) known.add(o);
+          }
+          for (const [kind, title, text] of alerts) pushAlert({ kind, title, text, sig: t.signature, at: t.time, seen: Date.now() });
+        }
+        if (burst) pushAlert({ kind: 'big', title: `Activité inhabituelle · ${x.name || short(x.address)}`, text: `${d.items.length}${d.more ? '+' : ''} transactions depuis la dernière vérification`, sig: d.items[0].signature, at: d.items[0].time, seen: Date.now() });
+        x.known = [...known].slice(-500);
+      } catch (e) { x.error = e.message; x.lastCheck = Date.now(); }
+    }
+    store.set('watch', list.map((x) => { const cur = getWatch().find((y) => y.address === x.address); return cur ? x : null; }).filter(Boolean));
+    renderWatch();
+  } finally { polling = false; }
+}
+function pushAlert(a) {
+  const A = getAlerts();
+  if (A.some((x) => x.sig === a.sig && x.title === a.title)) return;
+  A.unshift(a); store.set('alerts', A.slice(0, 200));
+  if ('Notification' in window && Notification.permission === 'granted') { try { new Notification(a.title, { body: a.text, icon: 'img/mark.svg' }); } catch { /* ignore */ } }
+  const n = $('#watchCount'); n.classList.add('ping'); setTimeout(() => n.classList.remove('ping'), 1200);
+}
+
+// ---------------------------------------------------------------- search box
+function saveRecent(q) { const r = store.get('recent', []).filter((x) => x.q !== q); r.unshift({ q, at: Date.now() }); store.set('recent', r.slice(0, 8)); renderRecent(); }
+function renderRecent() {
+  const r = store.get('recent', []);
+  $('#recent').innerHTML = r.length ? `<span class="muted small">Récentes</span>${r.map((x) => `<button class="chip mono" data-inv="${esc(x.q)}" title="${esc(x.q)}">${esc(short(x.q, 5))}</button>`).join('')}<button class="link small" id="clearRecent">effacer</button>` : '';
+}
+let detTimer = null, detSeq = 0;
+function onInput() {
+  const v = $('#q').value.trim();
+  $('#clearBtn').hidden = !v;
+  clearTimeout(detTimer);
+  const el = $('#detect');
+  if (!v) { el.innerHTML = ''; el.className = 'detect'; return; }
+  // instant local check, then a real lookup
+  const local = /^0x[0-9a-fA-F]{40}$/.test(v) ? ['warn', 'Adresse EVM : Ethereum, Base et BNB Chain ne sont pas encore pris en charge.']
+    : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v) ? ['', 'Adresse Solana · vérification…'] : /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(v) ? ['', 'Signature Solana · vérification…'] : ['err', 'Format non reconnu.'];
+  el.className = `detect ${local[0]}`; el.textContent = local[1];
+  if (local[0]) return;
+  const seq = ++detSeq;
+  detTimer = setTimeout(async () => {
+    try {
+      const d = await api('detect', { q: v });
+      if (seq !== detSeq) return;
+      el.className = `detect ${d.valid ? (d.supported ? 'ok' : 'warn') : 'err'}`;
+      el.innerHTML = `<span class="dot"></span><b>${esc(typeLabel(d))}</b> · ${esc(d.network || '')}${d.label ? ` · ${esc(d.label.name)}` : ''}${d.message ? ` <span class="muted">— ${esc(d.message)}</span>` : ''}`;
+    } catch (e) { if (seq === detSeq) { el.className = 'detect err'; el.textContent = e.message; } }
+  }, 450);
+}
+
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2200); }
+
+// ---------------------------------------------------------------- events
+$('#searchForm').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#q').value.trim(); if (!v) { $('#q').focus(); toast('Collez une adresse, un CA ou une signature.'); return; } investigate(v); });
+$('#q').addEventListener('input', onInput);
+$('#clearBtn').addEventListener('click', () => { $('#q').value = ''; onInput(); $('#q').focus(); });
+$('#pasteBtn').addEventListener('click', async () => {
+  try { const t = await navigator.clipboard.readText(); $('#q').value = t.trim(); onInput(); $('#q').focus(); }
+  catch { toast('Le navigateur bloque la lecture du presse-papiers : collez avec Ctrl+V / ⌘V.'); }
+});
+$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
+$('#watchBtn').addEventListener('click', () => { $('#watch').hidden = false; renderWatch(); });
+$('#watchClose').addEventListener('click', () => { $('#watch').hidden = true; });
+$('#notifBtn').addEventListener('click', async () => { if (!('Notification' in window)) return toast('Notifications non disponibles dans ce navigateur.'); const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Notifications activées.' : 'Notifications refusées.'); });
+$('#bigThreshold').value = store.get('th', 10);
+$('#bigThreshold').addEventListener('change', (e) => store.set('th', Number(e.target.value) || 10));
+
+document.addEventListener('click', async (e) => {
+  const c = e.target.closest('[data-copy]');
+  if (c) { e.preventDefault(); try { await navigator.clipboard.writeText(c.dataset.copy); toast('Copié.'); } catch { toast('Copie impossible : sélectionnez le texte.'); } return; }
+  const inv = e.target.closest('[data-inv]');
+  if (inv) { e.preventDefault(); $('#watch').hidden = true; $('#q').value = inv.dataset.inv; onInput(); window.scrollTo({ top: 0 }); investigate(inv.dataset.inv); return; }
+  if (!S) {
+    if (e.target.id === 'clearRecent') { store.set('recent', []); renderRecent(); }
+    const un0 = e.target.closest('[data-unwatch]'); if (un0) setWatch(getWatch().filter((x) => x.address !== un0.dataset.unwatch));
+    if (e.target.id === 'clearAlerts') { store.set('alerts', []); renderWatch(); }
+    return;
+  }
+  const card = e.target.closest('.card[data-tab]'); if (card) { setTab(card.dataset.tab); $('#tabs').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (e.target.closest('[data-rerun]')) { investigate(S.q, { push: false }); return; }
+  const w = e.target.closest('[data-watch]'); if (w) { addWatch(w.dataset.watch, S.token ? (S.token.symbol || S.token.name) : null); return; }
+  const un = e.target.closest('[data-unwatch]'); if (un) { setWatch(getWatch().filter((x) => x.address !== un.dataset.unwatch)); render(); return; }
+  if (e.target.id === 'clearAlerts') { store.set('alerts', []); renderWatch(); return; }
+  if (e.target.id === 'clearRecent') { store.set('recent', []); renderRecent(); return; }
+  const cs = e.target.closest('[data-csv]'); if (cs) { csv(cs.dataset.csv); return; }
+  const more = e.target.closest('[data-more]');
+  if (more) {
+    S.busyMore = true; render();
+    const a = more.dataset.more, L = S.lists.get(a), run = S.run;
+    try { await fetchHistory(a, L.items.length + 50, run, null); collectCreated(a); await finalizeTokens(run); } catch (err) { if (!(err instanceof Cancelled)) toast(err.message); }
+    if (S.run === run) { S.busyMore = false; render(); }
+    return;
+  }
+  const ex = e.target.closest('[data-expand]');
+  if (ex) {
+    const a = ex.dataset.expand, run = S.run;
+    S.finished = false; $('#progress').open = true;
+    try { await analyzeWallet(a, { tx: S.depth.cascadeTx || 50, origin: S.depth.walletOrigin, run, label: `Wallet ${short(a)}` }); await finalizeTokens(run); } catch (err) { if (!(err instanceof Cancelled)) toast(err.message); }
+    if (S.run === run) finish();
+    return;
+  }
+  const tr = e.target.closest('[data-trace]');
+  if (tr) {
+    const k = tr.dataset.trace, from = tr.dataset.from;
+    S.finished = false;
+    if (k === 'funding') await runFundingTrace(from, Number($('#tfDepth').value));
+    else if (k === 'out') await runOutTrace(from, Number($('#toDepth').value), Number($('#toFan').value));
+    else runPath(from, ($('#tpTo').value || '').trim());
+    if (S) finish();
+    return;
+  }
+  const td = e.target.closest('[data-txd]');
+  if (td) { const t = S.txIndex.get(td.dataset.txd); $('#txd').innerHTML = `<div class="modal" role="dialog"><div class="modal-in"><button class="icon close" data-close="1" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>${txDetail(t)}</div></div>`; return; }
+  if (e.target.closest('[data-close]') || e.target.classList.contains('modal')) { $('#txd').innerHTML = ''; }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'txFocus' && S) { S.txFocus = e.target.value; render(); }
+  if (e.target.id === 'showFailed' && S) { S.showFailed = e.target.checked; render(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { $('#watch').hidden = true; const m = $('#txd'); if (m) m.innerHTML = ''; }
+  if (e.key === 'Enter' && e.target.matches('.card[data-tab], g.n[data-inv]')) e.target.click();
+});
+addEventListener('popstate', () => { const q = new URLSearchParams(location.search).get('q'); if (q) { $('#q').value = q; investigate(q, { push: false }); } });
+
+// ---------------------------------------------------------------- start
+(async function init() {
+  renderRecent();
+  $('#watchCount').textContent = getWatch().length;
+  try {
+    const st = await api('status');
+    window.__mfStatus = st;
+    const p = $('#prov'); p.hidden = false;
+    p.className = `prov ${st.onlyPublic ? 'lim' : 'ok'}`;
+    p.innerHTML = `<i></i>${st.onlyPublic ? `RPC public · historique depuis le ${st.historyFrom ? fDate(st.historyFrom) : '?'}` : esc(st.providers[0])}`;
+    p.title = st.limits || `Sources : ${st.providers.join(', ')}`;
+    $('#footProv').textContent = `Sources : ${st.providers.join(', ')} · Jupiter`;
+  } catch (e) {
+    const p = $('#prov'); p.hidden = false; p.className = 'prov err'; p.innerHTML = '<i></i>API indisponible'; p.title = e.message;
+  }
+  const q = new URLSearchParams(location.search).get('q');
+  if (q) { $('#q').value = q; onInput(); investigate(q, { push: false }); }
+  setInterval(() => { if (getWatch().length) pollWatch(); }, 30000);
+  if (getWatch().length) pollWatch();
+  setInterval(() => { if (S && !S.finished) renderSteps(); }, 1000);
+})();
+
+export { S };

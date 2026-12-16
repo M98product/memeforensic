@@ -1,0 +1,11 @@
+{
+  "name": "memeforensic",
+  "private": true,
+  "type": "module",
+  "description": "MemeForensic — investigation blockchain des memecoins (Solana)",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

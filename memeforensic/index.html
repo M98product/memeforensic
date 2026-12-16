@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MemeForensic — See beyond the chart</title>
+<meta name="description" content="Collez un CA de token Solana ou une adresse de wallet. MemeForensic lit la blockchain et retrouve le créateur, les wallets liés, les autres tokens créés et les flux vers les exchanges — avec les preuves.">
+<meta name="theme-color" content="#0b0b0c">
+<meta property="og:title" content="MemeForensic — See beyond the chart">
+<meta property="og:description" content="Investigation on-chain des memecoins Solana. Des faits, des preuves, et des hypothèses présentées comme telles.">
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/geist-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/base.css?v=3">
+<link rel="stylesheet" href="css/site.css?v=3">
+</head>
+<body class="home">
+<a class="skip" href="#main">Aller au contenu</a>
+<header class="bar">
+  <a class="logo" href="/" aria-label="MemeForensic, accueil"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6.5 23.5 11.2 9.5l4.8 9 4.8-9 4.7 14" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="6.5" cy="23.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="11.2" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="18.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="20.8" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="25.5" cy="23.5" r="3.3" fill="#ff6a13"/></svg><b>meme</b><span>forensic</span></a>
+  <nav class="nav" id="nav" aria-label="Navigation principale">
+    <a href="/" aria-current="page">Présentation</a>
+    <a href="/app">Application</a>
+    <a href="/docs">Documentation</a>
+  </nav>
+  <div class="bar-r">
+    <span class="prov" id="prov" hidden></span>
+    <a class="btn primary sm hide-sm" href="/app">Ouvrir l'app <span class="arr">→</span></a>
+    <button class="menu-btn" id="menuBtn" aria-label="Menu" aria-expanded="false" aria-controls="nav"><span></span></button>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- HERO -->
+<section class="hero">
+  <canvas class="hero-3d" id="net" aria-hidden="true"></canvas>
+  <div class="hero-fade" aria-hidden="true"></div>
+  <div class="wrap hero-in">
+    <p class="eyebrow" data-reveal><span class="dot"></span>Investigation on-chain · Solana</p>
+    <h1 class="split" data-split>See beyond the chart.</h1>
+    <p class="lead" data-reveal style="--d:3">Un chart montre un prix. La blockchain montre qui a créé le token, qui l'a financé, ce que ces wallets ont lancé avant — et où l'argent est parti.</p>
+    <form class="hero-search" action="/app" method="get" data-reveal style="--d:4" autocomplete="off">
+      <label class="sr" for="hq">Adresse, CA ou signature</label>
+      <input id="hq" name="q" type="text" spellcheck="false" autocapitalize="off" placeholder="Paste token CA, wallet address or transaction signature..." required>
+      <button class="btn primary" type="submit">Analyze <kbd>↵</kbd></button>
+    </form>
+    <p class="hero-note" data-reveal style="--d:5">Gratuit, sans compte. Données publiques uniquement — aucune clé privée ne vous sera demandée.</p>
+  </div>
+  <a class="scroll-cue" href="#fonctionnement" aria-label="Défiler"><span></span></a>
+</section>
+
+<!-- WHAT IT DOES -->
+<section class="sec how" id="fonctionnement">
+  <div class="wrap">
+    <div class="sec-intro">
+      <p class="kicker" data-reveal>Fonctionnement</p>
+      <h2 class="split" data-split>Une adresse en entrée. Une enquête en sortie.</h2>
+    </div>
+    <div class="how-grid">
+      <ol class="how-steps">
+        <li data-step="0"><span class="n">01</span><h3>Vous collez une adresse</h3><p>CA de token, wallet, signature de transaction : le type est détecté tout seul, et vérifié sur la blockchain avant toute analyse.</p></li>
+        <li data-step="1"><span class="n">02</span><h3>La blockchain est lue</h3><p>Chaque transaction est récupérée et décodée : transferts de SOL et de tokens, swaps, créations de tokens, changements d'autorité.</p></li>
+        <li data-step="2"><span class="n">03</span><h3>Les wallets sont reliés</h3><p>Créateur, financeurs, premiers acheteurs, contreparties, autres tokens lancés : les liens sont reconstruits transaction par transaction.</p></li>
+        <li data-step="3"><span class="n">04</span><h3>Chaque lien a sa preuve</h3><p>Un fait renvoie à sa signature. Une ressemblance de montant reste une hypothèse. Ce qui est invisible est dit invisible.</p></li>
+      </ol>
+      <div class="how-stage" aria-hidden="true">
+        <div class="stage" id="stage">
+          <div class="pane p0">
+            <div class="pane-bar"><i></i><i></i><i></i><span>Détection</span></div>
+            <div class="mock-input mono">Paste token CA…<span class="caret"></span></div>
+            <div class="mock-det"><span class="g"></span>Token détecté · Solana · vérifié on-chain</div>
+          </div>
+          <div class="pane p1">
+            <div class="pane-bar"><i></i><i></i><i></i><span>Transactions</span></div>
+            <ul class="mock-rows">
+              <li><span class="t c">Création</span><span>Wallet A</span><span class="muted">signe la création</span></li>
+              <li><span class="t b">Achat</span><span>Wallet B</span><span class="muted">premier acheteur</span></li>
+              <li><span class="t s">Vente</span><span>Wallet A</span><span class="muted">vend une partie</span></li>
+              <li><span class="t">Transfert</span><span>A → C</span><span class="muted">envoie des SOL</span></li>
+            </ul>
+          </div>
+          <div class="pane p2">
+            <div class="pane-bar"><i></i><i></i><i></i><span>Connections</span></div>
+            <svg class="mock-graph" viewBox="0 0 300 180"><g class="e"><path d="M150 90 70 40M150 90 240 45M150 90 230 140M150 90 60 140M240 45 280 110"/></g><g class="e o"><path d="M150 90 240 45"/></g><circle cx="150" cy="90" r="9" class="c"/><circle cx="70" cy="40" r="5"/><circle cx="240" cy="45" r="6" class="k"/><circle cx="230" cy="140" r="5"/><circle cx="60" cy="140" r="5"/><circle cx="280" cy="110" r="4"/></svg>
+          </div>
+          <div class="pane p3">
+            <div class="pane-bar"><i></i><i></i><i></i><span>Evidence</span></div>
+            <ul class="mock-ev">
+              <li><span class="cat v">Transaction vérifiée</span>A a signé la création du token</li>
+              <li><span class="cat d">Relation directe</span>A a envoyé des SOL à C</li>
+              <li><span class="cat h">Hypothèse</span>Adresse imitée : empoisonnement</li>
+            </ul>
+          </div>
+        </div>
+        <p class="stage-cap">Illustration de l'interface</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CASE -->
+<section class="sec case" id="exemple">
+  <div class="wrap">
+    <div class="sec-intro">
+      <p class="kicker" data-reveal>Une enquête réelle</p>
+      <h2 class="split" data-split>Un memecoin créé à 19:39. Ce qu'il y avait derrière.</h2>
+      <p class="sub" data-reveal>Token « pop », lancé sur Pump.fun le 16 décembre 2026. Analyse lancée le soir même, résultats tels que l'application les a trouvés.</p>
+    </div>
+    <div class="facts">
+      <div class="fact" data-reveal><b class="num" data-count="38">38</b><p>autres tokens initialisés par le wallet qui a créé « pop », retrouvés dans ses 300 dernières transactions.</p></div>
+      <div class="fact" data-reveal style="--d:1"><b class="num" data-count="18">18</b><p>tokens créés par un second wallet, financé directement par le créateur (2 SOL, puis 1 SOL).</p></div>
+      <div class="fact" data-reveal style="--d:2"><b class="num" data-count="2">2</b><p>adresses imitant de vraies contreparties, n'envoyant que de la poussière : tentatives d'empoisonnement d'adresse.</p></div>
+      <div class="fact" data-reveal style="--d:3"><b class="num" data-count="1">1</b><p>faux positif évité : des « envois de 3,5 SOL » qui étaient les propres comptes wSOL temporaires du créateur.</p></div>
+    </div>
+    <div class="case-cta" data-reveal><a class="textlink" href="/app?q=Cxbk1LTZFgyVKUrtksXB2h42xb7h3aUKZT3qShnnpump">Relancer cette enquête en direct <span class="arr">→</span></a><span class="muted small">Les résultats peuvent avoir changé depuis : la blockchain continue d'avancer.</span></div>
+  </div>
+</section>
+
+<!-- MODULES -->
+<section class="sec mods" id="modules">
+  <div class="wrap">
+    <div class="sec-intro">
+      <p class="kicker" data-reveal>Huit vues sur une même enquête</p>
+      <h2 class="split" data-split>Tout ce que la blockchain sait. Rien de plus.</h2>
+    </div>
+    <ol class="mod-list">
+      <li data-reveal><span class="n mono">01</span><h3>Overview</h3><p>Token, créateur, wallets associés, autres tokens, exchanges et principaux constats, en une page.</p></li>
+      <li data-reveal><span class="n mono">02</span><h3>Transactions</h3><p>Achats, ventes, créations, transferts : date, montants, frais, signature, lien explorateur.</p></li>
+      <li data-reveal><span class="n mono">03</span><h3>Wallets</h3><p>Chaque adresse découverte, avec la raison exacte de sa présence. Pools et bonding curves écartés.</p></li>
+      <li data-reveal><span class="n mono">04</span><h3>Related Tokens</h3><p>Les autres tokens lancés par les mêmes wallets. Un clic pour ouvrir une nouvelle enquête.</p></li>
+      <li data-reveal><span class="n mono">05</span><h3>Connections</h3><p>Graphe des transferts directs, épaisseur proportionnelle aux SOL échangés.</p></li>
+      <li data-reveal><span class="n mono">06</span><h3>Exchanges</h3><p>Dépôts et retraits vers les exchanges connus, et le point exact où la trace s'arrête.</p></li>
+      <li data-reveal><span class="n mono">07</span><h3>Deep Trace</h3><p>Remonter l'origine des fonds, suivre les sorties, chercher un chemin entre deux adresses.</p></li>
+      <li data-reveal><span class="n mono">08</span><h3>Evidence</h3><p>Toutes les relations, classées du fait vérifié à l'hypothèse, avec leurs signatures.</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- PROOF -->
+<section class="sec proof" id="preuves">
+  <div class="wrap proof-in">
+    <div>
+      <p class="kicker" data-reveal>Méthode</p>
+      <h2 class="split" data-split>Un fait n'est pas une hypothèse.</h2>
+      <p class="sub" data-reveal>Deux wallets financés par la même adresse ont une source commune. Cela ne prouve pas qu'ils appartiennent à la même personne. MemeForensic le dit, à chaque fois.</p>
+      <a class="textlink" href="/docs#preuves" data-reveal>Les sept catégories de preuves <span class="arr">→</span></a>
+    </div>
+    <ol class="ladder" aria-label="Catégories de preuves, de la plus sûre à la moins sûre">
+      <li data-reveal style="--d:0"><span class="bar-l" style="--w:100%"></span><b>Transaction vérifiée</b><em>lue directement on-chain</em></li>
+      <li data-reveal style="--d:1"><span class="bar-l" style="--w:88%"></span><b>Relation directe</b><em>transfert entre deux adresses</em></li>
+      <li data-reveal style="--d:2"><span class="bar-l" style="--w:72%"></span><b>Financement commun</b><em>même source de fonds</em></li>
+      <li data-reveal style="--d:3"><span class="bar-l" style="--w:58%"></span><b>Relation indirecte</b><em>via un intermédiaire</em></li>
+      <li data-reveal style="--d:4"><span class="bar-l" style="--w:40%"></span><b>Correspondance probable</b><em>montants et horaires proches</em></li>
+      <li data-reveal style="--d:5"><span class="bar-l" style="--w:26%"></span><b>Hypothèse</b><em>déduction non vérifiée</em></li>
+      <li data-reveal style="--d:6"><span class="bar-l" style="--w:12%"></span><b>Non concluant</b><em>présent, mais sans portée</em></li>
+    </ol>
+  </div>
+</section>
+
+<!-- CTA -->
+<section class="sec end">
+  <div class="wrap end-in" data-reveal>
+    <h2>Le prochain CA que vous voyez passer, regardez derrière.</h2>
+    <div class="end-act"><a class="btn primary lg" href="/app">Lancer une enquête <span class="arr">→</span></a><a class="btn secondary lg" href="/docs">Lire la documentation</a></div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-top">
+      <div class="foot-brand">
+        <a class="logo" href="/" aria-label="MemeForensic"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6.5 23.5 11.2 9.5l4.8 9 4.8-9 4.7 14" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="6.5" cy="23.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="11.2" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="18.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="20.8" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="25.5" cy="23.5" r="3.3" fill="#ff6a13"/></svg><b>meme</b><span>forensic</span></a>
+        <p>Investigation on-chain des memecoins Solana. Des faits lus sur la blockchain, des hypothèses présentées comme telles.</p>
+        <p class="foot-status" id="footStatus"><i></i><span>Vérification de l'API…</span></p>
+      </div>
+      <div><h4>Produit</h4><ul><li><a href="/app">Lancer une enquête</a></li><li><a href="/#fonctionnement">Fonctionnement</a></li><li><a href="/#exemple">Exemple réel</a></li><li><a href="/#preuves">Méthode</a></li></ul></div>
+      <div><h4>Documentation</h4><ul><li><a href="/docs#demarrer">Démarrer</a></li><li><a href="/docs#types">Types d'adresses</a></li><li><a href="/docs#preuves">Catégories de preuves</a></li><li><a href="/docs#cles">Clés API</a></li><li><a href="/docs#api">API</a></li></ul></div>
+      <div><h4>Projet</h4><ul><li><a href="https://github.com/M98product/memeforensic" rel="noopener">Code source</a></li><li><a href="/docs#limites">Limites connues</a></li><li><a href="https://solscan.io" rel="noopener">Solscan</a></li></ul></div>
+    </div>
+    <div class="foot-big" aria-hidden="true">meme<span>forensic</span></div>
+    <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
+  </div>
+</footer>
+<script src="js/common.js?v=3" type="module"></script>
+<script src="js/home.js?v=3" type="module"></script>
+</body>
+</html>

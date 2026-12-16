@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Application — MemeForensic</title>
+<meta name="description" content="Collez un CA de token Solana, une adresse de wallet ou une signature : MemeForensic récupère les transactions réelles, retrouve les wallets liés, les autres tokens créés et les flux vers les exchanges.">
+<meta name="theme-color" content="#0b0b0c">
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/base.css?v=3">
+<link rel="stylesheet" href="css/app.css?v=3">
+</head>
+<body class="app-page">
+<a class="skip" href="#main">Aller au contenu</a>
+<header class="bar">
+  <a class="logo" href="/" aria-label="MemeForensic, accueil"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6.5 23.5 11.2 9.5l4.8 9 4.8-9 4.7 14" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="6.5" cy="23.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="11.2" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="18.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="20.8" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="25.5" cy="23.5" r="3.3" fill="#ff6a13"/></svg><b>meme</b><span>forensic</span></a>
+  <nav class="nav" id="nav" aria-label="Navigation principale">
+    <a href="/">Présentation</a>
+    <a href="/app" aria-current="page">Application</a>
+    <a href="/docs">Documentation</a>
+  </nav>
+  <div class="bar-r">
+    <span class="prov" id="prov" hidden></span>
+    <button class="btn secondary sm" id="watchBtn" type="button" aria-haspopup="dialog">Watchlist <span class="count" id="watchCount">0</span></button>
+    <button class="menu-btn" id="menuBtn" aria-label="Menu" aria-expanded="false" aria-controls="nav"><span></span></button>
+  </div>
+</header>
+
+<main id="main">
+  <section class="search-zone" id="searchZone">
+    <div class="intro" id="intro">
+      <p class="kicker">Nouvelle enquête</p>
+      <h1>Collez une adresse. Lisez ce qu'il y a derrière.</h1>
+      <p>CA de token, wallet ou signature de transaction : MemeForensic lit la blockchain Solana et retrouve le créateur, les wallets liés, les autres tokens et les flux vers les exchanges. <a class="textlink" href="/docs#demarrer">Comment ça marche</a></p>
+    </div>
+    <form class="search" id="searchForm" autocomplete="off">
+      <label class="net">
+        <span class="sr">Réseau</span>
+        <select id="network">
+          <option value="solana" selected>Solana</option>
+          <option value="ethereum" disabled>Ethereum · bientôt</option>
+          <option value="base" disabled>Base · bientôt</option>
+          <option value="bnb" disabled>BNB Chain · bientôt</option>
+        </select>
+      </label>
+      <div class="field">
+        <label for="q" class="sr">Adresse, CA ou signature</label>
+        <input id="q" name="q" type="text" spellcheck="false" autocapitalize="off" placeholder="Paste token CA, wallet address or transaction signature...">
+        <button type="button" class="icon" id="pasteBtn" title="Coller depuis le presse-papiers" aria-label="Coller"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg></button>
+        <button type="button" class="icon" id="clearBtn" title="Effacer" aria-label="Effacer" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <label class="depth">
+        <span class="sr">Profondeur</span>
+        <select id="depth" title="Profondeur de l'analyse">
+          <option value="quick">Rapide</option>
+          <option value="standard" selected>Standard</option>
+          <option value="deep">Approfondie</option>
+        </select>
+      </label>
+      <button class="btn primary" id="analyzeBtn" type="submit">Analyze <kbd>↵</kbd></button>
+    </form>
+    <p class="detect" id="detect" aria-live="polite"></p>
+    <div class="recent" id="recent"></div>
+  </section>
+
+  <section class="inv" id="inv" hidden>
+    <div class="inv-head" id="invHead"></div>
+    <details class="progress" id="progress" open>
+      <summary><span id="progTitle">Analyse en cours</span><span class="prog-meta" id="progMeta"></span></summary>
+      <ol class="steps" id="steps"></ol>
+    </details>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Résultats">
+      <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+      <button role="tab" data-tab="transactions">Transactions <span class="n" data-n="transactions"></span></button>
+      <button role="tab" data-tab="wallets">Wallets <span class="n" data-n="wallets"></span></button>
+      <button role="tab" data-tab="tokens">Related Tokens <span class="n" data-n="tokens"></span></button>
+      <button role="tab" data-tab="connections">Connections <span class="n" data-n="connections"></span></button>
+      <button role="tab" data-tab="exchanges">Exchanges <span class="n" data-n="exchanges"></span></button>
+      <button role="tab" data-tab="trace">Deep Trace</button>
+      <button role="tab" data-tab="evidence">Evidence <span class="n" data-n="evidence"></span></button>
+    </nav>
+    <div class="panel" id="panel" role="tabpanel"></div>
+  </section>
+</main>
+
+<aside class="drawer" id="watch" hidden role="dialog" aria-label="Watchlist">
+  <div class="drawer-head">
+    <h2>Watchlist</h2>
+    <button class="icon" id="watchClose" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <p class="muted small">Vérification toutes les 30 secondes tant que cette page est ouverte. Chaque alerte correspond à une transaction réellement détectée.</p>
+  <div class="watch-set">
+    <label>Transfert important à partir de <input type="number" id="bigThreshold" min="0" step="1" value="10"> SOL</label>
+    <button class="btn ghost sm" id="notifBtn" type="button">Activer les notifications</button>
+  </div>
+  <div id="watchList"></div>
+  <h3 class="sub">Alertes</h3>
+  <div id="alerts"></div>
+</aside>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<footer class="foot app-foot">
+  <div class="wrap foot-bottom">
+    <span><a class="logo" href="/" aria-label="MemeForensic"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6.5 23.5 11.2 9.5l4.8 9 4.8-9 4.7 14" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="6.5" cy="23.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="11.2" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="18.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="20.8" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="25.5" cy="23.5" r="3.3" fill="#ff6a13"/></svg><b>meme</b><span>forensic</span></a></span>
+    <span class="foot-links"><a href="/">Présentation</a><a href="/docs">Documentation</a><a href="/docs#limites">Limites</a><a href="https://github.com/M98product/memeforensic" rel="noopener">Code source</a></span>
+    <span id="footProv">Données publiques Solana · aucune clé privée demandée</span>
+  </div>
+</footer>
+<script src="js/common.js?v=3" type="module"></script>
+<script src="js/app.js?v=3" type="module"></script>
+</body>
+</html>
