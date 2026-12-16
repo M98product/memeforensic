@@ -745,7 +745,9 @@ function risks() {
       if (sells.length) R.push({ lvl: 'mid', text: `Le signataire de la création a vendu ce token dans ${sells.length} transaction${sells.length > 1 ? 's' : ''} parmi celles analysées.` });
     }
   }
-  for (const p of lookalikes()) R.push({ lvl: 'mid', text: `${p.fake.slice(0, 6)}…${p.fake.slice(-6)} imite ${p.real.slice(0, 6)}…${p.real.slice(-6)} (mêmes premiers caractères et même fin) et n'a envoyé que de la poussière : probable empoisonnement d'adresse. Ne copiez jamais une adresse depuis l'historique.` });
+  { const la = lookalikes();
+    if (la.length === 1) R.push({ lvl: 'mid', text: `${la[0].fake.slice(0, 6)}…${la[0].fake.slice(-6)} imite ${la[0].real.slice(0, 6)}…${la[0].real.slice(-6)} (mêmes premiers caractères et même fin) et n'a envoyé que de la poussière : probable empoisonnement d'adresse. Ne copiez jamais une adresse depuis l'historique.` });
+    else if (la.length > 1) R.push({ lvl: 'mid', text: `${la.length} adresses imitent de vraies contreparties (mêmes premiers caractères et même fin) et n'envoient que de la poussière : probable empoisonnement d'adresse. Ne copiez jamais une adresse depuis l'historique. Détail dans l'onglet Evidence.` }); }
   const creators = new Map();
   for (const r of S.related.values()) creators.set(r.creator, (creators.get(r.creator) || 0) + 1);
   for (const [c, n] of creators) R.push({ lvl: n >= 3 ? 'high' : 'mid', text: `${short(c)} a initialisé ${n} autre${n > 1 ? 's' : ''} token${n > 1 ? 's' : ''} dans les transactions analysées.` });
