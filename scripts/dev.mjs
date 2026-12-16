@@ -22,7 +22,8 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) {
     const op = url.pathname.slice(5);
-    const out = await handle(op, Object.fromEntries(url.searchParams), process.env, req.socket.remoteAddress);
+    let body; if (req.method === 'POST') { const chunks = []; for await (const c of req) chunks.push(c); try { body = JSON.parse(Buffer.concat(chunks).toString() || 'null'); } catch { body = null; } }
+    const out = await handle(op, Object.fromEntries(url.searchParams), process.env, req.socket.remoteAddress, { method: req.method, headers: req.headers, body, host: req.headers.host });
     res.writeHead(out.status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(JSON.stringify(out.body));
     return;

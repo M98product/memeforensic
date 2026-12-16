@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Tracking — MemeForensic</title>
+<meta name="description" content="Comment utiliser MemeForensic : types d'adresses, lecture d'une enquête, catégories de preuves, limites, clés API et API.">
+<meta name="theme-color" content="#0b0b0c">
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/base.css?v=10">
+<link rel="stylesheet" href="css/site.css?v=10">
+</head>
+<body class="live-page">
+<a class="skip" href="#main">Aller au contenu</a>
+<header class="bar">
+  <a class="logo" href="/" aria-label="MemeForensic, accueil"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6.5 23.5 11.2 9.5l4.8 9 4.8-9 4.7 14" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="6.5" cy="23.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="11.2" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="18.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="20.8" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="25.5" cy="23.5" r="3.3" fill="#ff6a13"/></svg><b>meme</b><span>forensic</span></a>
+  <nav class="nav" id="nav" aria-label="Navigation principale">
+    <a href="/">Accueil</a>
+    <a href="/dashboard">Dashboard</a>
+    <a href="/wallets">Smart Wallets</a>
+    <a href="/live" aria-current="page">Live</a>
+    <a href="/app">Application</a>
+    <a href="/docs">Docs</a>
+    <a href="/usage">API Usage</a>
+  </nav>
+  <div class="bar-r">
+    <span class="prov" id="prov" hidden></span>
+    <a class="btn primary sm hide-sm" href="/app">Ouvrir l'app <span class="arr">→</span></a>
+    <button class="menu-btn" id="menuBtn" aria-label="Menu" aria-expanded="false" aria-controls="nav"><span></span></button>
+  </div>
+</header>
+
+<main id="main" class="wrap dash live">
+  <header class="dash-head">
+    <div>
+      <p class="kicker">Live Tracking</p>
+      <h1>Ce que les wallets suivis achètent, maintenant.</h1>
+      <p class="muted">Un webhook Helius prévient MemeForensic à chaque transaction des wallets surveillés, même quand cette page est fermée. Chaque alerte est une transaction réelle, avec sa signature.</p>
+    </div>
+    <div class="dash-meta" id="lMeta"></div>
+  </header>
+
+  <section class="live-status" id="lStatus"></section>
+  <p class="sw-log" id="lLog" aria-live="polite"></p>
+
+  <div class="live-grid">
+    <section>
+      <div class="live-bar">
+        <h2>Alertes <span class="muted small" id="lCount"></span></h2>
+        <div class="live-filters">
+          <label><input type="checkbox" id="fGroup"> Achats groupés seulement</label>
+          <label>Montant minimum <input type="number" id="fMin" min="0" step="0.1" value="0"> SOL</label>
+          <button class="btn secondary sm" id="bNotif" type="button">Notifications</button>
+        </div>
+      </div>
+      <div id="lFeed"></div>
+    </section>
+    <aside>
+      <h2>Wallets surveillés</h2>
+      <form id="fFav" class="live-add"><input class="inp mono" id="favAddr" placeholder="Adresse à suivre" spellcheck="false" autocomplete="off"><button class="btn secondary sm" type="submit">Ajouter</button></form>
+      <div id="lWatched"></div>
+      <h2 class="mt">Liste noire</h2>
+      <p class="muted small">Jamais surveillés, même bien classés.</p>
+      <div id="lBlack"></div>
+    </aside>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-top">
+      <div class="foot-brand">
+        <a class="logo" href="/" aria-label="MemeForensic"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6.5 23.5 11.2 9.5l4.8 9 4.8-9 4.7 14" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="6.5" cy="23.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="11.2" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="18.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="20.8" cy="9.5" r="2.4" fill="var(--bg)" stroke="currentColor" stroke-width="1.8"/><circle cx="25.5" cy="23.5" r="3.3" fill="#ff6a13"/></svg><b>meme</b><span>forensic</span></a>
+        <p>Investigation on-chain des memecoins Solana. Des faits lus sur la blockchain, des hypothèses présentées comme telles.</p>
+        <p class="foot-status" id="footStatus"><i></i><span>Vérification de l'API…</span></p>
+      </div>
+      <div><h4>Produit</h4><ul><li><a href="/dashboard">Dashboard des tokens</a></li><li><a href="/wallets">Smart Wallets</a></li><li><a href="/live">Live Tracking</a></li><li><a href="/app">Lancer une enquête</a></li><li><a href="/#fonctionnement">Fonctionnement</a></li><li><a href="/#exemple">Exemple réel</a></li><li><a href="/#preuves">Méthode</a></li></ul></div>
+      <div><h4>Documentation</h4><ul><li><a href="/docs#demarrer">Démarrer</a></li><li><a href="/docs#types">Types d'adresses</a></li><li><a href="/docs#preuves">Catégories de preuves</a></li><li><a href="/docs#cles">Clés API</a></li><li><a href="/docs#api">API</a></li></ul></div>
+      <div><h4>Projet</h4><ul><li><a href="https://github.com/M98product/memeforensic" rel="noopener">Code source</a></li><li><a href="/docs#limites">Limites connues</a></li><li><a href="/usage">API Usage</a></li><li><a href="https://solscan.io" rel="noopener">Solscan</a></li></ul></div>
+    </div>
+    <div class="foot-big" aria-hidden="true">meme<span>forensic</span></div>
+    <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
+  </div>
+</footer>
+<script src="js/common.js?v=10" type="module"></script>
+<script src="js/live.js?v=10" type="module"></script>
+</body>
+</html>

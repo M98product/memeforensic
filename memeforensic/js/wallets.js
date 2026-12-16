@@ -58,7 +58,7 @@ function showDetail(d) {
     <div class="tbl-wrap"><table class="d-tbl"><thead><tr><th>Token</th><th>État</th><th class="r">Investi</th><th class="r">Récupéré</th><th class="r">Profit réalisé</th><th class="r">ROI</th><th class="r">Non réalisé</th><th class="r">Détention</th><th class="r">Entrée après création</th></tr></thead><tbody>${d.positions.map((p) => `<tr><td><a class="textlink small" href="/app?q=${encodeURIComponent(p.mint)}" title="${esc(p.mint)}">${esc((p.symbol || short(p.mint, 4)).slice(0, 14))}</a></td>
       <td>${p.state === 'closed' ? 'clôturée' : p.state === 'open' ? 'ouverte' : `<span class="muted" title="${esc(p.why || '')}">incomplète</span>`}</td><td class="r">${nf.format(p.spent)} SOL</td><td class="r">${nf.format(p.proceeds)} SOL</td>
       <td class="r">${p.realized == null ? na : sol(p.realized)}</td><td class="r">${p.state === 'closed' ? pct(p.roi) : ''}</td><td class="r">${p.unrealized == null ? '' : sol(p.unrealized)}</td><td class="r">${p.hold == null ? '' : dur(p.hold)}</td><td class="r">${p.entryDelay == null ? na : p.entryDelay < 0 ? 'avant le pool' : dur(p.entryDelay)}</td></tr>`).join('')}</tbody></table></div>
-    <div class="det-act"><a class="btn secondary sm" href="/app?q=${encodeURIComponent(d.address)}">Enquête on-chain <span class="arr">→</span></a><button class="btn secondary sm" data-eval="${esc(d.address)}">Mettre à jour (nouvelles transactions seulement)</button><a class="textlink small" href="https://solscan.io/account/${encodeURIComponent(d.address)}" target="_blank" rel="noopener">Solscan</a></div>
+    <div class="det-act"><a class="btn secondary sm" href="/app?q=${encodeURIComponent(d.address)}">Enquête on-chain <span class="arr">→</span></a><button class="btn secondary sm" data-eval="${esc(d.address)}">Mettre à jour (nouvelles transactions seulement)</button><button class="btn secondary sm" data-fav="${esc(d.address)}">Suivre en direct</button><a class="textlink small" href="https://solscan.io/account/${encodeURIComponent(d.address)}" target="_blank" rel="noopener">Solscan</a></div>
   </div></div>`;
 }
 
@@ -89,6 +89,8 @@ $('#bEval').addEventListener('click', () => run('Évaluation de 3 candidats…',
 $('#fOne').addEventListener('submit', (e) => { e.preventDefault(); const a = $('#oneAddr').value.trim(); if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)) { log('Adresse de wallet invalide.', 'err'); return; } evalOne(a); });
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-close]') || e.target.classList.contains('sw-modal')) { $('#swDetail').innerHTML = ''; return; }
+  const fv = e.target.closest('[data-fav]');
+  if (fv) { try { await api('ltfav', { address: fv.dataset.fav, on: 1 }); fv.textContent = 'Ajouté — à activer dans Live'; fv.disabled = true; } catch (err) { log(esc(err.message), 'err'); } return; }
   const ev = e.target.closest('[data-eval]'); if (ev) { $('#swDetail').innerHTML = ''; evalOne(ev.dataset.eval); return; }
   const w = e.target.closest('[data-w]'); if (w) { try { showDetail(await api('swwallet', { address: w.dataset.w })); } catch (err) { log(esc(err.message), 'err'); } }
 });

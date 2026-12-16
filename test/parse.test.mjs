@@ -258,3 +258,20 @@ test('score: a losing wallet or a bot can never rank as smart', async () => {
   assert.ok(r.stats.realized < 0); assert.ok(r.flags.some((f) => f.key === 'bot'));
   assert.ok(r.score < 45, String(r.score)); assert.match(r.scoreNote, /aucun profit/);
 });
+
+// ---------- live tracking ----------
+test('webhook transaction → alerts: buy, sell, large transfer; unwatched wallets and failed transactions ignored', async () => {
+  const { alertsFromTx, hookSecret } = await import('../lib/live.js');
+  const Wt = 'WatchedWallet', O = 'Other', M = 'MintX';
+  const tb = (user, mint, amt, dec = 6) => ({ userAccount: user, mint, rawTokenAmount: { tokenAmount: String(amt), decimals: dec } });
+  const watched = new Set([Wt]);
+  const buy = alertsFromTx({ signature: 's1', timestamp: 10, accountData: [{ account: Wt, nativeBalanceChange: -2000000000, tokenBalanceChanges: [] }, { account: 'ata', nativeBalanceChange: 0, tokenBalanceChanges: [tb(Wt, M, 5000000)] }, { account: O, nativeBalanceChange: 5, tokenBalanceChanges: [tb(O, M, -5000000)] }] }, watched);
+  assert.equal(buy.length, 1); assert.equal(buy[0].kind, 'buy'); assert.equal(buy[0].sol, 2); assert.equal(buy[0].qty, 5); assert.equal(buy[0].price, 0.4);
+  const sell = alertsFromTx({ signature: 's2', accountData: [{ account: Wt, nativeBalanceChange: -5000, tokenBalanceChanges: [] }, { account: 'a', tokenBalanceChanges: [tb(Wt, M, -5000000), tb(Wt, 'So11111111111111111111111111111111111111112', 3000000000, 9)] }] }, watched);
+  assert.equal(sell[0].kind, 'sell'); assert.ok(Math.abs(sell[0].sol - 2.999995) < 1e-9);
+  assert.equal(alertsFromTx({ signature: 's3', accountData: [{ account: Wt, nativeBalanceChange: -25e9, tokenBalanceChanges: [] }] }, watched)[0].kind, 'out');
+  assert.equal(alertsFromTx({ signature: 's4', accountData: [{ account: Wt, nativeBalanceChange: -1e9, tokenBalanceChanges: [] }] }, watched).length, 0, 'small transfer: no alert');
+  assert.equal(alertsFromTx({ signature: 's5', transactionError: {}, accountData: [{ account: Wt, nativeBalanceChange: -25e9 }] }, watched).length, 0);
+  assert.equal(alertsFromTx({ signature: 's6', accountData: [{ account: O, nativeBalanceChange: -25e9 }] }, watched).length, 0);
+  assert.equal(hookSecret({ HELIUS_API_KEY: 'k' }).length, 64); assert.equal(hookSecret({ WEBHOOK_SECRET: 'x' }), 'x');
+});
