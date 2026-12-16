@@ -116,7 +116,9 @@ async function fetchHistory(addr, max, run, st) {
   let got = L ? L.items.length : 0, errors = 0;
   while (got < max) {
     alive(run);
-    const d = await api('history', { address: addr, before: cursor, limit: Math.min(50, max - got) });
+    // with Helius a call costs 10 credits for up to 100 transactions: ask for full pages
+    const chunk = window.__mfStatus && window.__mfStatus.helius ? 100 : 50;
+    const d = await api('history', { address: addr, before: cursor, limit: Math.min(chunk, Math.max(1, max - got)) });
     alive(run);
     L = addTxs(addr, d.items);
     L.cursor = d.cursor; L.done = d.done && !d.limitedFrom; L.limitedFrom = d.limitedFrom || null; cursor = d.cursor;
@@ -313,7 +315,15 @@ async function runToken(mint, run) {
   const so = step('Recherche de la transaction de création du token');
   let creator = null;
   try {
-    const o = await findOrigin(mint, S.depth.originPages, run, so, 40);
+    // Helius: the first transactions in chronological order (10 credits, any token age). Otherwise: walk back page by page.
+    let o = null;
+    if (window.__mfStatus && window.__mfStatus.helius) {
+      try {
+        const f = await api('first', { address: mint, limit: 40 }); alive(run);
+        if (f.method === 'helius-asc' && f.items.length) { o = { reached: true, providerEdge: false, scanned: f.items.length, first: f.items, viaAsc: true }; so.update('Premières transactions lues dans l\'ordre chronologique'); }
+      } catch (e) { if (e instanceof Cancelled) throw e; }
+    }
+    if (!o) o = await findOrigin(mint, S.depth.originPages, run, so, 40);
     addTxs(mint, o.first);
     const ctFound = o.first.find((t) => t.createdMints.some((c) => c.mint === mint));
     if (o.reached || ctFound) {

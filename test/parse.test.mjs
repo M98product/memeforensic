@@ -170,3 +170,25 @@ test('first funding: without Helius the method says it is unavailable', async ()
   const r = await firstFunding({ hasHelius: false, rpc: async () => { throw new Error('no'); } }, 'D9p31UAq3J4hpqVmTwvzvbjDkdLWnfqmD9Gh1bXEVFuo');
   assert.equal(r.method, 'unavailable');
 });
+
+// ---------- credits and batched history ----------
+test('credit cost follows the Helius price list', async () => {
+  const { creditCost } = await import('../lib/rpc.js');
+  assert.equal(creditCost('getAccountInfo', [], {}), 1);
+  assert.equal(creditCost('getAssetBatch', {}, []), 10);
+  assert.equal(creditCost('getTransactionsForAddress', ['a', { transactionDetails: 'full' }], { data: new Array(25) }), 10);
+  assert.equal(creditCost('getTransactionsForAddress', ['a', { transactionDetails: 'full' }], { data: new Array(250) }), 30);
+  assert.equal(creditCost('getTransactionsForAddress', ['a', { transactionDetails: 'signatures' }], { data: new Array(1000) }), 10);
+});
+
+test('history: one Helius call per page, pagination token as cursor, standard method without Helius', async () => {
+  const { history } = await import('../lib/core.js');
+  const calls = [];
+  const P = { hasHelius: true, concurrency: 2, rpc: async (m, p) => { calls.push([m, p[1] && p[1].paginationToken]); if (m === 'getTransactionsForAddress') return { data: [solTx('5'.repeat(87), FUNDER, W1, 2e9, 300)], paginationToken: p[1].paginationToken ? null : '900:1' }; throw new Error('unexpected ' + m); } };
+  const a = await history(P, W1, { limit: 100 });
+  assert.equal(a.via, 'helius'); assert.equal(a.items.length, 1); assert.equal(a.cursor, '900:1'); assert.equal(a.done, false);
+  const b = await history(P, W1, { before: a.cursor, limit: 100 });
+  assert.equal(b.done, true);
+  assert.deepEqual(calls, [['getTransactionsForAddress', undefined], ['getTransactionsForAddress', '900:1']]);
+  await assert.rejects(() => history({ hasHelius: false, rpc: async () => [] }, W1, { before: '900:1' }));
+});

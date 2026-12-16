@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=4">
-<link rel="stylesheet" href="css/site.css?v=4">
+<link rel="stylesheet" href="css/base.css?v=5">
+<link rel="stylesheet" href="css/site.css?v=5">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -19,6 +19,7 @@
     <a href="/">Présentation</a>
     <a href="/app">Application</a>
     <a href="/docs" aria-current="page">Documentation</a>
+    <a href="/usage">API Usage</a>
   </nav>
   <div class="bar-r">
     <span class="prov" id="prov" hidden></span>
@@ -211,6 +212,8 @@ npm test                 # tests du décodeur</code></pre>
           <tr><td><code>/api/origin</code></td><td><code>address</code>, <code>before</code>, <code>pages</code></td><td>Remonte vers la première transaction visible.</td></tr>
           <tr><td><code>/api/parse</code></td><td><code>sigs</code>, <code>focus</code></td><td>Décode jusqu'à 60 signatures.</td></tr>
           <tr><td><code>/api/tokens</code></td><td><code>mints</code></td><td>Noms et symboles.</td></tr>
+          <tr><td><code>/api/first</code></td><td><code>address</code>, <code>limit</code></td><td>Premières transactions en ordre chronologique (création d'un token).</td></tr>
+          <tr><td><code>/api/usage</code></td><td>—</td><td>Crédits Helius mesurés, par fonctionnalité et par jour.</td></tr>
           <tr><td><code>/api/firstfund</code></td><td><code>address</code></td><td>Premier financement (historique chronologique Helius, mis en cache).</td></tr>
           <tr><td><code>/api/kinds</code></td><td><code>addresses</code></td><td>Wallet, programme ou compte de programme.</td></tr>
           <tr><td><code>/api/watch</code></td><td><code>address</code>, <code>until</code></td><td>Nouvelles transactions depuis une signature.</td></tr>
@@ -242,13 +245,13 @@ npm test                 # tests du décodeur</code></pre>
       </div>
       <div><h4>Produit</h4><ul><li><a href="/app">Lancer une enquête</a></li><li><a href="/#fonctionnement">Fonctionnement</a></li><li><a href="/#exemple">Exemple réel</a></li><li><a href="/#preuves">Méthode</a></li></ul></div>
       <div><h4>Documentation</h4><ul><li><a href="/docs#demarrer">Démarrer</a></li><li><a href="/docs#types">Types d'adresses</a></li><li><a href="/docs#preuves">Catégories de preuves</a></li><li><a href="/docs#cles">Clés API</a></li><li><a href="/docs#api">API</a></li></ul></div>
-      <div><h4>Projet</h4><ul><li><a href="https://github.com/M98product/memeforensic" rel="noopener">Code source</a></li><li><a href="/docs#limites">Limites connues</a></li><li><a href="https://solscan.io" rel="noopener">Solscan</a></li></ul></div>
+      <div><h4>Projet</h4><ul><li><a href="https://github.com/M98product/memeforensic" rel="noopener">Code source</a></li><li><a href="/docs#limites">Limites connues</a></li><li><a href="/usage">API Usage</a></li><li><a href="https://solscan.io" rel="noopener">Solscan</a></li></ul></div>
     </div>
     <div class="foot-big" aria-hidden="true">meme<span>forensic</span></div>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=4" type="module"></script>
-<script src="js/docs.js?v=4" type="module"></script>
+<script src="js/common.js?v=5" type="module"></script>
+<script src="js/docs.js?v=5" type="module"></script>
 </body>
 </html>

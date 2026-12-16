@@ -50,6 +50,7 @@ Les clés restent côté serveur : le navigateur ne les voit jamais. `/api/statu
 - **Evidence** : toutes les relations classées (transaction vérifiée, relation directe, financement commun, relation indirecte, correspondance probable, hypothèse, information non concluante), avec leurs signatures.
 - **Détections** : poussière ignorée (spam), adresses imitées (empoisonnement d'adresse), même montant envoyé à plusieurs wallets, autorités de mint/freeze actives, concentration des holders, ventes du créateur.
 - **Premier financement** : avec Helius, lecture chronologique de l'historique (`getTransactionsForAddress`, `sortOrder: asc`) depuis la toute première transaction, quelle que soit la taille du wallet ; première entrée de SOL ou de token, date, montant, expéditeur, type ; vérification qu'il n'existe rien de plus ancien ; ~10 crédits par wallet, puis cache. Sans Helius : ancienne méthode, limites affichées.
+- **Crédits Helius** : chaque appel est compté côté serveur selon les tarifs publiés, par fonctionnalité et par jour (Redis) ; page `/usage`. Historique lu par lots (10 crédits pour 100 transactions au lieu de 100) ; création des tokens lue dans l'ordre chronologique.
 - **Watchlist** : surveillance toutes les 30 s tant que la page est ouverte ; alertes achat, vente, nouveau token, transfert important, nouvelle connexion, activité inhabituelle — uniquement sur des transactions réellement détectées.
 - **Export CSV** de chaque onglet, copie des adresses et signatures, liens explorateur.
 
@@ -58,7 +59,7 @@ Les clés restent côté serveur : le navigateur ne les voit jamais. `/api/statu
 ```
 api/[op].js          fonction Vercel unique : /api/<op>
 lib/rpc.js           fournisseurs (Helius → RPC perso → RPC publics), relances, erreurs claires
-lib/core.js          opérations : detect, token, wallet, history, origin, firstfund, parse, tokens, kinds, watch, status
+lib/core.js          opérations : detect, token, wallet, history, origin, first, firstfund, usage, parse, tokens, kinds, watch, status
 lib/parse.js         décodeur de transactions (transferts, wSOL, créations de tokens, autorités, variations de soldes)
 lib/cache.js         cache des transactions (mémoire, ou Upstash Redis si configuré)
 lib/constants.js     programmes, exchanges et bridges connus (avec source du libellé)
