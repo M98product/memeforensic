@@ -110,3 +110,10 @@ test('input detection', () => {
   assert.ok(!isAddress('0OIl'));
   assert.ok(isSignature(fixture.transaction.signatures[0]));
 });
+
+test('Redis config: plain names, Vercel integration names with a prefix, never the read-only token', async () => {
+  const { redisConfig } = await import('../lib/cache.js');
+  assert.deepEqual(redisConfig({ UPSTASH_REDIS_REST_URL: 'https://a.upstash.io', UPSTASH_REDIS_REST_TOKEN: 't1' }), { url: 'https://a.upstash.io', token: 't1' });
+  assert.deepEqual(redisConfig({ MEMEFORENSIC_KV_REST_API_READ_ONLY_TOKEN: 'ro', MEMEFORENSIC_KV_REST_API_TOKEN: 'rw', MEMEFORENSIC_KV_REST_API_URL: 'https://b.upstash.io/', MEMEFORENSIC_KV_URL: 'rediss://x' }), { url: 'https://b.upstash.io', token: 'rw' });
+  assert.equal(redisConfig({ MEMEFORENSIC_KV_URL: 'rediss://x' }), null);
+});
