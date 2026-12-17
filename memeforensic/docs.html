@@ -169,7 +169,7 @@
       <p>La profondeur « Max » ajoute à l'enquête Standard un raisonnement en quatre temps :</p>
       <ol class="dl">
         <li>L'empreinte du token donne la <strong>source</strong> des fonds du dev.</li>
-        <li>Les wallets qui financent cette source sont comparés aux <strong>premiers acheteurs</strong> du token. Un wallet qui paie la source et achète le token dans les secondes suivant sa création est retenu comme <strong>wallet principal</strong> du dev.</li>
+        <li>Les wallets qui financent cette source sont comparés aux <strong>acheteurs des 5 premières minutes</strong> du token (800 transactions au plus). Un wallet qui paie la source et achète le token dans les secondes suivant sa création est retenu comme <strong>wallet principal</strong> du dev.</li>
         <li>Les 1 000 dernières transactions de ce wallet sont lues : chaque token qu'il a acheté est un candidat (40 au plus).</li>
         <li>Pour chaque candidat, la création et le financement du dev sont vérifiés. <strong>Confirmé</strong> : dev financé par la même source ou par le wallet principal. <strong>Probable</strong> : acheté par le wallet principal dans la minute suivant la création, dev financé ailleurs. Au-delà d'une minute, le token n'est pas retenu.</li>
       </ol>

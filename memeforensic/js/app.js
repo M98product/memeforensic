@@ -376,7 +376,7 @@ async function runMax(mint, run) {
   try {
     const r = await api('masters', { source: fp.source.addr, mint }); alive(run);
     M.masters = r.masters; M.others = r.others; M.earlyBuyers = r.earlyBuyers;
-    if (!r.masters.length) { M.state = 'done'; M.note = `Aucun des ${r.funders} wallets qui financent la source ne figure parmi les ${r.earlyBuyers} premiers acheteurs du token : wallet principal non identifié.`; s1.warn(M.note); return; }
+    if (!r.masters.length) { M.state = 'done'; M.note = `Aucun des ${r.funders} wallets qui financent la source ne figure parmi les ${r.earlyBuyers} acheteurs des 5 premières minutes du token : wallet principal non identifié.`; s1.warn(M.note); return; }
     M.master = r.masters[0];
     s1.done(`${short(M.master.w)} : a envoyé ${fmt(M.master.sent)} SOL à la source et acheté ${M.master.delay <= 0 ? 'dans la seconde' : `${M.master.delay} s`} après la création`);
   } catch (e) { if (e instanceof Cancelled) throw e; M.state = 'done'; M.note = e.message; s1.fail(e); return; }
