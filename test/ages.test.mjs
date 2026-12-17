@@ -9,7 +9,7 @@ const P = (map) => ({ hasHelius: true, rpc: async (m, [a]) => { assert.equal(m, 
 
 test('fewer than 1 000 signatures: the oldest one is the exact first transaction', async () => {
   const r = await ages(P({ [A]: sigs(37, 1_800_000_000) }), [A]);
-  assert.deepEqual(r.ages[A], { exact: true, time: 1_800_000_000, sig: 's36', count: 37 });
+  assert.deepEqual(r.ages[A], { exact: true, time: 1_800_000_000, sig: 's36', count: 37, last: 1_800_000_360 });
 });
 test('1 000 signatures: only an upper bound, never presented as the birth date', async () => {
   const r = await ages(P({ [B]: sigs(1000, 1_700_000_000) }), [B]);
