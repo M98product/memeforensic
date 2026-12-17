@@ -194,6 +194,8 @@
         <li><strong>Chaînes cachées</strong> : un wallet payé par le dev qui n'a rien créé peut être le premier wallet jetable d'une nouvelle chaîne. L'argent est suivi vers l'aval, transfert après transfert (12 au plus), jusqu'au wallet qui crée un token.</li>
         <li><strong>Wallets secondaires</strong> : les acheteurs des 10 premières secondes de chaque lancement confirmé (24 au plus) sont comparés. Un acheteur dont le premier financement vient d'un wallet du dev est retenu comme wallet secondaire. Un acheteur présent sur plusieurs lancements sans ce financement est seulement listé comme « acheteur récurrent » ; au-delà de 1 000 transactions, il est marqué « bot probable ».</li>
         <li><strong>Wallets de collecte et sorties</strong> : les destinations de l'argent après chaque lancement confirmé sont regroupées. Un wallet qui reçoit de plusieurs devs est un wallet de collecte ; les envois vers un exchange connu sont additionnés.</li>
+        <li><strong>Wallet sniper</strong> : si un wallet du dev achète au lancement 20 tokens ou plus de 15 devs différents, « acheté au lancement » ne suffit plus. Ces tokens passent en « lien faible », sauf s'ils portent la même chaîne de camouflage.</li>
+        <li><strong>Limite Helius</strong> : quand Helius refuse des requêtes, la recherche attend (5 à 45 s) et réessaie ; ce qui reste refusé est compté et affiché.</li>
         <li><strong>Plusieurs tours</strong> : chaque wallet secondaire ou de collecte trouvé est fouillé à son tour (3 tours au plus).</li>
         <li><strong>Rapport</strong> : le résultat se télécharge en JSON, avec la transaction de preuve de chaque ligne.</li>
       </ol>

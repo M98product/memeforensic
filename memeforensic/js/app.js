@@ -379,8 +379,15 @@ async function runMax(mint, run) {
   const M = S.max = { state: 'run', mint, master: null, masters: [], rows: [], wallets: [], buyers: [], exits: [], note: null, scanned: 0, credits: 0, deep, rounds: 0, t0: Date.now() };
   const fp = S.dl && S.dl.fp;
   const tag = deep ? 'Max' : 'Autres tokens du dev';
-  const call = async (op, params) => { const r = await api(op, params); alive(run); M.credits += r.credits || 0; return r; };
-  const soft = async (fn) => { try { return await fn(); } catch (e) { if (e instanceof Cancelled) throw e; return null; } };
+  // Helius allows a limited number of requests per second: when it refuses, the search waits and tries again
+  const WAIT = [5, 12, 25, 45];
+  const call = async (op, params) => {
+    for (let i = 0; ; i++) {
+      try { const r = await api(op, params); alive(run); M.credits += r.credits || 0; return r; }
+      catch (e) { alive(run); if (e instanceof Cancelled || !/limite le nombre|RATE_LIMITED/.test(`${e.message} ${e.code}`) || i >= WAIT.length) throw e; M.waits = (M.waits || 0) + 1; M.pause = WAIT[i]; render(); await new Promise((ok) => setTimeout(ok, WAIT[i] * 1000)); alive(run); M.pause = 0; }
+    }
+  };
+  const soft = async (fn) => { try { return await fn(); } catch (e) { if (e instanceof Cancelled) throw e; M.failed = (M.failed || 0) + 1; M.lastErr = e.message; return null; } };
   const pl = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
   const addW = (w, kind, role, why, sig) => { if (!w || M.wallets.some((x) => x.w === w)) return false; M.wallets.push({ w, kind, role, why, sig, round: M.rounds }); return true; };
   if (!fp) { M.state = 'done'; M.note = 'Empreinte du dev indisponible : la recherche ne peut pas démarrer.'; return; }
@@ -450,7 +457,7 @@ async function runMax(mint, run) {
           cursor = r.cursor; done = r.done || !cursor;
         }
         if (M.master && rd.w === M.master.w) M.histDone = done;
-      } catch (e) { if (e instanceof Cancelled) throw e; step(`${tag} : historique de ${short(rd.w)}`).fail(e); }
+      } catch (e) { if (e instanceof Cancelled) throw e; M.failed = (M.failed || 0) + 1; M.lastErr = e.message; step(`${tag} : historique de ${short(rd.w)}`).fail(e); }
       render();
     }
     const total = cand.length; M.total = (M.total || 0) + total;
@@ -459,9 +466,9 @@ async function runMax(mint, run) {
     return cand;
   };
   // 4. verification of each candidate: creation, delay before the buy, funding of its dev
-  const verify = async (cand, round) => {
+  const verify = async (cand, round, again = false) => {
     if (!cand.length) return;
-    const s3 = step(`${tag}${round > 1 ? ` · tour ${round}` : ''} : vérification de ${pl(cand.length, 'token')} (création, délai d'achat, financement du dev)`);
+    const s3 = step(`${tag}${round > 1 ? ` · tour ${round}` : ''} : ${again ? 'nouvel essai — ' : ''}vérification de ${pl(cand.length, 'token')} (création, délai d'achat, financement du dev)`);
     const names = new Map(cand.map((t) => [t.mint, t]));
     const groups = new Map(); for (const t of cand) { if (!groups.has(t.by)) groups.set(t.by, []); groups.get(t.by).push(t); }
     let k = 0; const c0 = cnt('confirmed'), p0 = cnt('probable');
@@ -482,7 +489,10 @@ async function runMax(mint, run) {
         s3.update(`${Math.min(k, cand.length)}/${cand.length} · ${fmt(M.credits)} crédits`); render();
       }
     }
-    s3.done(`${pl(cnt('confirmed') - c0, 'confirmé')}, ${pl(cnt('probable') - p0, 'probable')} · ${fmt(M.credits)} crédits`);
+    const bad = M.rows.filter((x) => x.verdict === 'error' && names.has(x.mint));
+    if (bad.length && !again) { M.rows = M.rows.filter((x) => !bad.includes(x)); s3.update(`nouvel essai pour ${pl(bad.length, 'token')} en erreur…`); await new Promise((ok) => setTimeout(ok, 8000)); alive(run); await verify(bad.map((x) => names.get(x.mint)), round, true); }
+    const err = M.rows.filter((x) => x.verdict === 'error' && names.has(x.mint)).length;
+    (err ? s3.warn : s3.done)(`${pl(cnt('confirmed') - c0, 'confirmé')}, ${pl(cnt('probable') - p0, 'probable')}${err ? ` · ${pl(err, 'token')} non vérifié${err > 1 ? 's' : ''} (Helius a refusé)` : ''} · ${fmt(M.credits)} crédits`);
   };
   // 5. recreated wallets: every wallet the dev's wallets paid; one that created nothing may be the first
   //    throwaway of a new chain, so the money is followed down to the wallet that creates a token
@@ -543,6 +553,7 @@ async function runMax(mint, run) {
     for (let i = 0; i < toks.length; i += 3) {
       const part = toks.slice(i, i + 3); part.forEach((m) => lbDone.add(m));
       const r = await soft(() => call('lbuyers', { mints: part.join(',') }));
+      for (const row of (r && r.rows) || []) if (row.error || row.skipped) { M.failed = (M.failed || 0) + 1; M.lastErr = row.error || 'temps dépassé'; lbDone.delete(row.mint); }
       for (const row of (r && r.rows) || []) for (const b of row.buyers || []) { const a = LB.get(b.w) || []; if (!a.some((x) => x.mint === row.mint)) a.push({ mint: row.mint, delay: b.delay, sig: b.sig }); LB.set(b.w, a); }
       s7.update(`${Math.min(i + 3, toks.length)}/${toks.length} · ${fmt(M.credits)} crédits`);
     }
@@ -588,19 +599,33 @@ async function runMax(mint, run) {
     return fresh.slice(0, 4);
   };
 
+  // A wallet that buys dozens of launches from many different devs behaves like a sniper: for it, « bought at
+  // launch » alone is a weak link. Such rows stay « probable » only with a second trace (same camouflage chain).
+  const grade = () => {
+    const per = new Map();
+    for (const x of M.rows) if (x.by && (x.verdict === 'probable' || x.verdict === 'weak')) { const g = per.get(x.by) || { n: 0, devs: new Set() }; g.n++; if (x.dev) g.devs.add(x.dev); per.set(x.by, g); }
+    M.snipers = [...per.entries()].filter(([, g]) => g.n >= 20 && g.devs.size >= 15).map(([w]) => w);
+    for (const x of M.rows) {
+      if (x.verdict !== 'probable' && x.verdict !== 'weak') continue;
+      const same = fp.pattern && x.pattern && x.pattern === fp.pattern && (x.hops || 0) >= 3;
+      if (same && !x.same) { x.same = true; x.why = `${x.why || ''} ; même chaîne de camouflage (${x.hops} wallets jetables, même schéma de montants)`; }
+      x.verdict = M.snipers.includes(x.by) && !x.same ? 'weak' : 'probable';
+    }
+  };
   const ROUNDS = deep ? 3 : 1;
   for (let round = 1; round <= ROUNDS && queue.length; round++) {
     M.rounds = round;
     const batch = queue.splice(0).filter((r) => !readDone.has(r.w)); batch.forEach((r) => readDone.add(r.w));
     if (!batch.length) break;
     await verify(await readHist(batch, round), round);
+    if (deep) grade();
     if (H.devs) await devTokens();
     if (!deep) break;
     await recreated(round);
     await devTokens();
     for (const r of await bundles()) queue.push(r);
     for (const r of cashouts()) queue.push(r);
-    render();
+    grade(); render();
   }
   if (deep) cashouts();
   M.left = queue.length;
@@ -623,7 +648,8 @@ function maxBox() {
   const head = `<h3>${ico(M.deep ? 'bolt' : 'coin')}Autres tokens du dev${M.deep ? ' <span class="tagmax">Max</span>' : ''}</h3>`;
   const V = { confirmed: ['Confirmé', 'l4', 'check'], probable: ['Probable', 'l3', 'help'] };
   const rows = M.rows.filter((x) => V[x.verdict]).sort((a, b) => (a.verdict === b.verdict ? (b.created || 0) - (a.created || 0) : a.verdict === 'confirmed' ? -1 : 1));
-  const rest = M.rows.filter((x) => !V[x.verdict]);
+  const weak = M.rows.filter((x) => x.verdict === 'weak').sort((a, b) => (b.created || 0) - (a.created || 0));
+  const rest = M.rows.filter((x) => !V[x.verdict] && x.verdict !== 'weak');
   if (M.note && !M.master && !M.deep) return `<section class="box">${head}<p class="muted">${esc(M.note)}</p></section>`;
   if (!M.master && !M.deep) return `<section class="box">${head}<p class="muted">Recherche du wallet principal…</p></section>`;
   const devs = new Map(); for (const x of rows) if (x.dev) devs.set(x.dev, (devs.get(x.dev) || 0) + 1);
@@ -642,8 +668,9 @@ function maxBox() {
   const ex = M.exits.length ? `<h4>${ico('exit')}Sorties vers les exchanges</h4><ul class="fp">${M.exits.map((x) => `<li>${svcBadge({ name: x.label, kind: 'exchange' })} <b>${fmt(x.sol)} SOL</b> envoyés par le${x.n > 1 ? `s devs de ${x.n} tokens` : ' dev'} après le lancement ${x.sig ? sigLink(x.sig, 4) : ''}</li>`).join('')}</ul>` : '';
   return `<section class="box dev-fp mx">${head}${stats}
   <ul class="fp">${M.master ? `<li>${ico('crown')}Wallet principal du dev : ${addr(M.master.w)} — a envoyé <b>${fmt(M.master.sent)} SOL</b> à la source ${M.master.sig ? sigLink(M.master.sig, 4) : ''} et acheté ce token <b>${M.master.delay <= 0 ? 'dans la seconde' : `${M.master.delay} s`}</b> après sa création ${M.master.buySig ? sigLink(M.master.buySig, 4) : ''}.</li>` : `<li>${ico('alert')}${esc(M.note || 'Wallet principal non identifié.')} La recherche part du wallet créateur.</li>`}
-  <li>${ico('list')}${fmt(M.scanned)} transactions lues${M.from ? `, depuis le ${fDate(M.from)}` : ''}${M.histDone ? ' (tout l\'historique du wallet principal)' : M.state === 'done' && M.master ? ' : l\'historique du wallet principal est plus long' : ''}${M.upEnd ? ` · ${esc(M.upEnd)}` : ''}${M.state === 'run' ? ' · recherche en cours…' : ''}</li></ul>
+  <li>${ico('list')}${fmt(M.scanned)} transactions lues${M.from ? `, depuis le ${fDate(M.from)}` : ''}${M.histDone ? ' (tout l\'historique du wallet principal)' : M.state === 'done' && M.master ? ' : l\'historique du wallet principal est plus long' : ''}${M.upEnd ? ` · ${esc(M.upEnd)}` : ''}${M.state === 'run' ? (M.pause ? ` · Helius demande d'attendre : pause de ${M.pause} s…` : ' · recherche en cours…') : ''}</li>${M.failed ? `<li>${ico('alert')}<b>${M.failed} lecture${M.failed > 1 ? 's' : ''} refusée${M.failed > 1 ? 's' : ''}</b> après 5 essais (${esc(M.lastErr || '')}) : le résultat est incomplet sur ces points, relancez plus tard.</li>` : ''}</ul>
   ${wl}${tk}${bl}${ex}
+  ${weak.length ? `<details class="mx-weak"><summary>${ico('eye')}${weak.length} tokens achetés au lancement, lien faible</summary><p class="muted small">${(M.snipers || []).map((w) => short(w)).join(', ')} achète des dizaines de lancements de devs différents dans la minute suivant leur création : il se comporte comme un sniper. Pour ces tokens, l'achat au lancement est la seule trace, sans financement commun ni même chaîne de camouflage.</p><div class="tbl-wrap in"><table class="tbl"><thead><tr><th>Token</th><th>Acheté après</th><th>Créé le</th><th>Dev</th></tr></thead><tbody>${weak.slice(0, 150).map((x) => `<tr><td><b>${esc(nm(x.name || 'Nom inconnu'))}</b><div>${addr(x.mint, { inv: false })}</div></td><td>${x.delay != null ? (x.delay <= 0 ? 'même seconde' : `${x.delay} s`) : '—'}</td><td>${fDT(x.created)}</td><td>${addr(x.dev)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
   ${rest.length ? `<p class="muted small">${rest.filter((x) => x.verdict === 'late').length} tokens achetés plus d'une minute après leur création (trading ordinaire, non retenus), ${rest.filter((x) => x.verdict === 'nocreation').length} sans création lisible, ${rest.filter((x) => x.verdict === 'error').length} en erreur.</p>` : ''}
   ${M.deep && M.state === 'done' && M.left ? `<p class="muted small">${M.left} wallet${M.left > 1 ? 's' : ''} du dev trouvé${M.left > 1 ? 's' : ''} au dernier tour n'${M.left > 1 ? 'ont' : 'a'} pas été fouillé${M.left > 1 ? 's' : ''} : cliquez sur Investiguer à côté de son adresse pour continuer.</p>` : ''}
   ${!M.deep && M.state === 'done' && (M.total > M.rows.length || !M.histDone) ? `<p class="muted small">${ico('bolt')}Recherche limitée à ${fmt(M.scanned)} transactions du wallet principal et ${M.rows.length} tokens${M.total > M.rows.length ? ` sur ${M.total}` : ''}. La profondeur <b>Max</b> lit tout son historique, remonte ses anciens wallets, suit les chaînes de wallets jetables, retrouve ses wallets secondaires et ses sorties vers les exchanges ; elle dure 15 à 45 minutes.</p>` : ''}
