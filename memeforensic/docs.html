@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=25">
-<link rel="stylesheet" href="css/site.css?v=25">
+<link rel="stylesheet" href="css/base.css?v=26">
+<link rel="stylesheet" href="css/site.css?v=26">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -174,14 +174,14 @@
         <li>Pour chaque candidat, la création et le financement du dev sont vérifiés. <strong>Confirmé</strong> : dev financé par la même source ou par le wallet principal. <strong>Probable</strong> : acheté par le wallet principal dans la minute suivant la création, dev financé ailleurs. Au-delà d'une minute, le token n'est pas retenu.</li>
       </ol>
       <div class="tbl-wrap"><table>
-        <thead><tr><th>Profondeur</th><th>Transactions du wallet principal</th><th>Tokens vérifiés</th><th>Wallets principaux</th><th>Wallets dev fouillés</th></tr></thead>
+        <thead><tr><th>Profondeur</th><th>Transactions lues</th><th>Tokens vérifiés</th><th>Anciens wallets</th><th>Wallets financés fouillés</th><th>Durée</th></tr></thead>
         <tbody>
-          <tr><td>Standard</td><td>500</td><td>20</td><td>1</td><td>—</td></tr>
-          <tr><td>Approfondie</td><td>1 000</td><td>40</td><td>2</td><td>2</td></tr>
-          <tr><td>Max</td><td>3 000</td><td>80</td><td>3</td><td>5</td></tr>
+          <tr><td>Standard</td><td>500</td><td>20</td><td>—</td><td>—</td><td>≈ 20 s de plus</td></tr>
+          <tr><td>Approfondie</td><td>1 000 par wallet principal (2)</td><td>40</td><td>—</td><td>—</td><td>≈ 1 min</td></tr>
+          <tr><td>Max</td><td>tout l'historique, 10 000 par wallet principal (3) et 2 000 par ancien wallet</td><td>200</td><td>5 niveaux</td><td>60</td><td>10 à 30 min</td></tr>
         </tbody>
       </table></div>
-      <p>« Wallets dev fouillés » : pour les wallets qui ont créé les tokens retenus, MemeForensic liste aussi les autres tokens qu'ils ont créés. La profondeur <strong>Max</strong> fait le même raisonnement, plus loin : elle prend plusieurs minutes et coûte environ 1 500 à 5 000 crédits (estimation), contre 300 à 900 de plus pour la recherche par défaut. Si les fonds du dev viennent d'un exchange, ou si aucun financeur de la source n'a acheté au lancement, la recherche le dit et s'arrête.</p>
+      <p>La profondeur <strong>Max</strong> ajoute deux recherches. <strong>Anciens wallets</strong> : qui a financé le wallet principal, puis ce wallet, jusqu'à un exchange ; leurs achats au lancement sont vérifiés de la même façon. <strong>Wallets recréés</strong> : chaque wallet que les wallets du dev ont financé (0,5 SOL ou plus) est lu ; s'il a créé des tokens, c'est un wallet dev, et ses tokens sont confirmés avec la transaction de financement en preuve. Les crédits consommés s'affichent pendant la recherche ; comptez 3 000 à 15 000 crédits (estimation). Si les fonds du dev viennent d'un exchange, ou si aucun financeur de la source n'a acheté au lancement, la recherche le dit et s'arrête.</p>
     </section>
 
     <section id="traque">
@@ -342,7 +342,7 @@ npm test                 # tests du décodeur</code></pre>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=25" type="module"></script>
-<script src="js/docs.js?v=25" type="module"></script>
+<script src="js/common.js?v=26" type="module"></script>
+<script src="js/docs.js?v=26" type="module"></script>
 </body>
 </html>
