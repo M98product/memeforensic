@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=27">
-<link rel="stylesheet" href="css/site.css?v=27">
+<link rel="stylesheet" href="css/base.css?v=28">
+<link rel="stylesheet" href="css/site.css?v=28">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -185,9 +185,19 @@
         <tbody>
           <tr><td>Standard</td><td>500</td><td>20</td><td>—</td><td>—</td><td>≈ 20 s de plus</td></tr>
           <tr><td>Approfondie</td><td>1 000 par wallet principal (2)</td><td>40</td><td>—</td><td>—</td><td>≈ 1 min</td></tr>
-          <tr><td>Max</td><td>tout l'historique, 10 000 par wallet principal (3) et 2 000 par ancien wallet</td><td>200</td><td>5 niveaux</td><td>60</td><td>10 à 30 min</td></tr>
+          <tr><td>Max</td><td>tout l'historique, 10 000 par wallet principal (3) et 3 000 par ancien wallet</td><td>300</td><td>6 niveaux</td><td>80</td><td>15 à 45 min</td></tr>
         </tbody>
       </table></div>
+      <h3>Ce que Max fait en plus</h3>
+      <ol class="dl">
+        <li><strong>Wallet créateur</strong> : son historique est toujours lu. Si le wallet principal n'est pas trouvé (fonds venus d'un exchange, par exemple), la recherche part de lui au lieu de s'arrêter.</li>
+        <li><strong>Chaînes cachées</strong> : un wallet payé par le dev qui n'a rien créé peut être le premier wallet jetable d'une nouvelle chaîne. L'argent est suivi vers l'aval, transfert après transfert (12 au plus), jusqu'au wallet qui crée un token.</li>
+        <li><strong>Wallets secondaires</strong> : les acheteurs des 10 premières secondes de chaque lancement confirmé (24 au plus) sont comparés. Un acheteur dont le premier financement vient d'un wallet du dev est retenu comme wallet secondaire. Un acheteur présent sur plusieurs lancements sans ce financement est seulement listé comme « acheteur récurrent » ; au-delà de 1 000 transactions, il est marqué « bot probable ».</li>
+        <li><strong>Wallets de collecte et sorties</strong> : les destinations de l'argent après chaque lancement confirmé sont regroupées. Un wallet qui reçoit de plusieurs devs est un wallet de collecte ; les envois vers un exchange connu sont additionnés.</li>
+        <li><strong>Plusieurs tours</strong> : chaque wallet secondaire ou de collecte trouvé est fouillé à son tour (3 tours au plus).</li>
+        <li><strong>Rapport</strong> : le résultat se télécharge en JSON, avec la transaction de preuve de chaque ligne.</li>
+      </ol>
+      <p>Ces règles sont fixes et calibrées sur peu de cas : chaque ligne est un indice avec sa transaction, pas une preuve d'identité. Coût estimé : 4 000 à 25 000 crédits Helius, affichés en direct pendant la recherche.</p>
       <p>La profondeur <strong>Max</strong> ajoute deux recherches. <strong>Anciens wallets</strong> : qui a financé le wallet principal, puis ce wallet, jusqu'à un exchange ; leurs achats au lancement sont vérifiés de la même façon. <strong>Wallets recréés</strong> : chaque wallet que les wallets du dev ont financé (0,5 SOL ou plus) est lu ; s'il a créé des tokens, c'est un wallet dev, et ses tokens sont confirmés avec la transaction de financement en preuve. Les crédits consommés s'affichent pendant la recherche ; comptez 3 000 à 15 000 crédits (estimation). Si les fonds du dev viennent d'un exchange, ou si aucun financeur de la source n'a acheté au lancement, la recherche le dit et s'arrête.</p>
     </section>
 
@@ -349,7 +359,7 @@ npm test                 # tests du décodeur</code></pre>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=27" type="module"></script>
-<script src="js/docs.js?v=27" type="module"></script>
+<script src="js/common.js?v=28" type="module"></script>
+<script src="js/docs.js?v=28" type="module"></script>
 </body>
 </html>
