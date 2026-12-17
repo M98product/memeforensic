@@ -47,9 +47,9 @@ const isDust = (tr) => (tr.asset === 'SOL' && tr.amount <= DUST) || ((tr.asset =
 // ---------------------------------------------------------------- settings
 const DEPTH = {
   quick: { name: 'Rapide', originPages: 4, walletTx: 50, creatorTx: 100, cascade: 0, cascadeTx: 0, walletOrigin: 2 },
-  standard: { name: 'Standard', originPages: 20, walletTx: 300, creatorTx: 500, cascade: 5, siblings: 4, ring2: 0, fresh: 15, ageChecks: 80, levels: 4, cascadeTx: 200, walletOrigin: 5, chain: 6, holders: 12, early: 12 },
-  max: { name: 'Max', originPages: 20, walletTx: 300, creatorTx: 500, cascade: 5, siblings: 4, ring2: 0, fresh: 15, ageChecks: 80, levels: 4, cascadeTx: 200, walletOrigin: 5, chain: 6, holders: 12, early: 12, max: true },
-  deep: { name: 'Approfondie', originPages: 100, walletTx: 1000, creatorTx: 2000, cascade: 10, siblings: 10, ring2: 6, fresh: 50, ageChecks: 300, levels: 8, cascadeTx: 500, walletOrigin: 20, chain: 12, holders: 20, early: 25 },
+  standard: { name: 'Standard', originPages: 20, walletTx: 300, creatorTx: 500, cascade: 5, siblings: 4, ring2: 0, fresh: 15, ageChecks: 80, levels: 4, cascadeTx: 200, walletOrigin: 5, chain: 6, holders: 12, early: 12, hunt: { pages: 5, cand: 20, masters: 1, devs: 0 } },
+  max: { name: 'Max', originPages: 20, walletTx: 300, creatorTx: 500, cascade: 5, siblings: 4, ring2: 0, fresh: 15, ageChecks: 80, levels: 4, cascadeTx: 200, walletOrigin: 5, chain: 6, holders: 12, early: 12, max: true, hunt: { pages: 30, cand: 80, masters: 3, devs: 5 } },
+  deep: { name: 'Approfondie', originPages: 100, walletTx: 1000, creatorTx: 2000, cascade: 10, siblings: 10, ring2: 6, fresh: 50, ageChecks: 300, levels: 8, cascadeTx: 500, walletOrigin: 20, chain: 12, holders: 20, early: 25, hunt: { pages: 10, cand: 40, masters: 2, devs: 2 } },
 };
 
 // ---------------------------------------------------------------- state
@@ -365,50 +365,86 @@ async function runDevLinks(mint, run) {
   } catch (e) { if (e instanceof Cancelled) throw e; S.dl = { error: e.message }; st.fail(e); }
   render();
 }
-// Max mode: main wallet of the dev, tokens it bought at launch, verification of each one (see lib/devlinks.js).
+// Other tokens of the dev (every depth except Rapide; Max reads further): main wallet of the dev, tokens it
+// bought at launch, verification of each one, then the other tokens created by the same dev wallets.
 async function runMax(mint, run) {
-  if (!S.depth.max || !hasHelius()) return;
-  const M = S.max = { state: 'run', master: null, rows: [], note: null, scanned: 0 };
+  const H = S.depth.hunt;
+  if (!H || !hasHelius()) return;
+  const M = S.max = { state: 'run', master: null, masters: [], rows: [], note: null, scanned: 0, deep: !!S.depth.max };
   const fp = S.dl && S.dl.fp;
-  if (!fp || !fp.source) { M.state = 'done'; M.note = 'Source des fonds du dev non identifiée : le mode Max ne peut pas chercher son wallet principal.'; return; }
+  const tag = S.depth.max ? 'Max' : 'Autres tokens du dev';
+  if (!fp || !fp.source) { M.state = 'done'; M.note = 'Source des fonds du dev non identifiée : son wallet principal ne peut pas être cherché.'; return; }
   if (fp.source.kind === 'exchange') { M.state = 'done'; M.note = `Les fonds du dev viennent de ${fp.source.label} : la piste on-chain s'arrête à l'exchange, pas de wallet principal à chercher.`; return; }
-  const s1 = step('Mode Max : wallet principal du dev (finance la source et achète au lancement)');
+  const s1 = step(`${tag} : wallet principal du dev (finance la source et achète au lancement)`);
   try {
     const r = await api('masters', { source: fp.source.addr, mint }); alive(run);
-    M.masters = r.masters; M.others = r.others; M.earlyBuyers = r.earlyBuyers;
+    M.others = r.others; M.earlyBuyers = r.earlyBuyers;
     if (!r.masters.length) { M.state = 'done'; M.note = `Aucun des ${r.funders} wallets qui financent la source ne figure parmi les ${r.earlyBuyers} acheteurs des 5 premières minutes du token : wallet principal non identifié.`; s1.warn(M.note); return; }
-    M.master = r.masters[0];
-    s1.done(`${short(M.master.w)} : a envoyé ${fmt(M.master.sent)} SOL à la source et acheté ${M.master.delay <= 0 ? 'dans la seconde' : `${M.master.delay} s`} après la création`);
+    M.masters = r.masters.slice(0, H.masters); M.master = M.masters[0];
+    s1.done(`${M.masters.map((m) => short(m.w)).join(', ')} : a envoyé ${fmt(M.master.sent)} SOL à la source et acheté ${M.master.delay <= 0 ? 'dans la seconde' : `${M.master.delay} s`} après la création`);
   } catch (e) { if (e instanceof Cancelled) throw e; M.state = 'done'; M.note = e.message; s1.fail(e); return; }
-  const s2 = step('Mode Max : tokens achetés par le wallet principal');
-  let cand = [];
+  render();
+  // tokens bought by the main wallet(s)
+  const s2 = step(`${tag} : tokens achetés par le wallet principal`);
+  const seenMint = new Set([mint]); let cand = [];
   try {
-    const r = await api('wmints', { address: M.master.w, pages: 10 }); alive(run);
-    M.scanned = r.scanned; M.from = r.oldest; M.histDone = r.done;
-    cand = r.tokens.filter((t) => t.buys > 0 && t.mint !== mint).slice(0, 40);
-    M.total = r.tokens.length;
-    s2.done(`${r.tokens.length} tokens dans ses ${fmt(r.scanned)} dernières transactions (depuis le ${fDate(r.oldest)}) · ${cand.length} à vérifier`);
+    for (const m of M.masters) {
+      let cursor = null, got = 0;
+      for (let p = 0; p < H.pages && got < H.pages * 100; p += 10) {
+        const r = await api('wmints', { address: m.w, pages: Math.min(10, H.pages - p), ...(cursor ? { cursor } : {}) }); alive(run);
+        got += r.scanned; M.scanned += r.scanned; M.from = M.from ? Math.min(M.from, r.oldest || M.from) : r.oldest; M.histDone = r.done;
+        for (const t of r.tokens) if (t.buys > 0 && !seenMint.has(t.mint)) { seenMint.add(t.mint); cand.push({ ...t, by: m.w }); }
+        s2.update(`${fmt(M.scanned)} transactions lues · ${cand.length} tokens`);
+        cursor = r.cursor; if (r.done || !cursor) break;
+      }
+    }
+    M.total = cand.length; cand = cand.slice(0, H.cand);
+    s2.done(`${M.total} tokens dans ${fmt(M.scanned)} transactions (depuis le ${fDate(M.from)}) · ${cand.length} à vérifier`);
   } catch (e) { if (e instanceof Cancelled) throw e; M.state = 'done'; M.note = e.message; s2.fail(e); return; }
-  const s3 = step(`Mode Max : vérification de ${cand.length} tokens (création, délai d'achat, financement du dev)`);
+  // verification of each candidate
+  const s3 = step(`${tag} : vérification de ${cand.length} tokens (création, délai d'achat, financement du dev)`);
   const names = new Map(cand.map((t) => [t.mint, t]));
+  const retried = new Set();
   for (let i = 0; i < cand.length; i += 5) {
     const part = cand.slice(i, i + 5);
+    const by = part[0].by;
     try {
-      const r = await api('maxscan', { master: M.master.w, source: fp.source.addr, items: part.map((t) => `${t.mint}:${t.first}`).join(',') }); alive(run);
-      const again = [];
-      for (const row of r.rows) { const t = names.get(row.mint) || {}; if (row.verdict === 'skipped') again.push(t); else M.rows.push({ ...row, name: row.name || t.name, symbol: row.symbol || t.symbol, liquidity: t.liquidity }); }
-      if (again.length && again.length < part.length) cand.splice(i + 5, 0, ...again);
+      const r = await api('maxscan', { master: by, source: fp.source.addr, items: part.filter((t) => t.by === by).map((t) => `${t.mint}:${t.first}`).join(',') }); alive(run);
+      for (const row of r.rows) {
+        const t = names.get(row.mint) || {};
+        if (row.verdict === 'skipped' && !retried.has(row.mint)) { retried.add(row.mint); cand.push(t); }
+        else M.rows.push({ ...row, name: row.name || t.name, symbol: row.symbol || t.symbol, liquidity: t.liquidity });
+      }
+      for (const t of part.filter((x) => x.by !== by)) if (!retried.has(t.mint)) { retried.add(t.mint); cand.push(t); }
     } catch (e) { if (e instanceof Cancelled) throw e; for (const t of part) M.rows.push({ mint: t.mint, name: t.name, verdict: 'error', why: e.message }); }
     s3.update(`${Math.min(i + 5, cand.length)}/${cand.length}`); render();
   }
   const n = (k) => M.rows.filter((x) => x.verdict === k).length;
-  M.state = 'done';
   s3.done(`${n('confirmed')} confirmé${n('confirmed') > 1 ? 's' : ''}, ${n('probable')} probable${n('probable') > 1 ? 's' : ''}, ${n('late') + n('nocreation')} sans lien, ${n('error')} en erreur`);
+  // the dev wallets found above: what else did they create?
+  if (H.devs) {
+    const devs = new Map();
+    for (const x of M.rows) if ((x.verdict === 'confirmed' || x.verdict === 'probable') && x.dev && !M.masters.some((m) => m.w === x.dev)) { const d = devs.get(x.dev) || { dev: x.dev, best: x.verdict, of: x.name }; if (x.verdict === 'confirmed') d.best = 'confirmed'; devs.set(x.dev, d); }
+    const list = [...devs.values()].sort((p, q) => (p.best === 'confirmed' ? -1 : 1) - (q.best === 'confirmed' ? -1 : 1)).slice(0, H.devs);
+    if (list.length) {
+      const s4 = step(`${tag} : autres tokens créés par les ${list.length} wallets dev trouvés`);
+      let added = 0;
+      for (const d of list) {
+        try {
+          const r = await api('wmints', { address: d.dev, pages: 3 }); alive(run);
+          for (const t of r.tokens) if (t.created && !seenMint.has(t.mint)) { seenMint.add(t.mint); added++; M.rows.push({ mint: t.mint, name: t.name, symbol: t.symbol, liquidity: t.liquidity, dev: d.dev, created: t.first, verdict: d.best, why: `créé par le même wallet dev que ${d.of || 'un token ' + (d.best === 'confirmed' ? 'confirmé' : 'probable')}`, proof: t.created }); }
+        } catch (e) { if (e instanceof Cancelled) throw e; }
+        render();
+      }
+      s4.done(`${added} token${added > 1 ? 's' : ''} de plus`);
+    }
+  }
+  M.state = 'done';
 }
 function maxBox() {
   const M = S.max;
   if (!M) return '';
-  const head = '<h3>Mode Max · autres tokens du dev</h3>';
+  const head = `<h3>Autres tokens du dev${M.deep ? ' <span class="muted">recherche Max</span>' : ''}</h3>`;
   if (M.note && !M.master) return `<section class="box">${head}<p class="muted">${esc(M.note)}</p></section>`;
   if (!M.master) return `<section class="box">${head}<p class="muted">Recherche du wallet principal…</p></section>`;
   const V = { confirmed: ['Confirmé', 'l4'], probable: ['Probable', 'l3'] };
@@ -422,6 +458,7 @@ function maxBox() {
     <td><span class="lk ${V[x.verdict][1]}"><b>${V[x.verdict][0]}</b></span></td><td class="why">${esc(x.why || '')} ${x.proof ? sigLink(x.proof, 4) : ''}</td><td>${fDT(x.created)}</td>
     <td>${addr(x.dev)}${devs.get(x.dev) > 1 ? `<div class="muted small">${devs.get(x.dev)} tokens de cette liste</div>` : ''}</td><td><button class="btn ghost sm" data-inv="${x.mint}">Investiguer</button></td></tr>`).join('')}</tbody></table></div>` : `<p class="muted small">${M.state === 'run' ? 'Vérification en cours…' : 'Aucun autre token acheté au lancement par ce wallet dans les transactions lues.'}</p>`}
   ${rest.length ? `<p class="muted small">${rest.filter((x) => x.verdict === 'late').length} tokens achetés plus d'une minute après leur création (trading ordinaire, non retenus), ${rest.filter((x) => x.verdict === 'nocreation').length} sans création lisible, ${rest.filter((x) => x.verdict === 'error').length} en erreur.</p>` : ''}
+  ${!M.deep && M.state === 'done' && (M.total > M.rows.length || !M.histDone) ? `<p class="muted small">Recherche limitée à ${fmt(M.scanned)} transactions du wallet principal et ${M.rows.length} tokens${M.total > M.rows.length ? ` sur ${M.total}` : ''}. La profondeur <b>Max</b> lit plus loin, suit plusieurs wallets principaux et cherche les autres tokens des wallets dev trouvés.</p>` : ''}
   <p class="muted small"><b>Confirmé</b> : le dev du token a été financé par la même source ou par le wallet principal, transaction à l'appui. <b>Probable</b> : le wallet principal l'a acheté dans la minute suivant la création, mais le dev a été financé ailleurs — il peut s'agir du même dev par une autre route, ou d'un autre dev qu'il suit. Ce sont des indices, pas une preuve d'identité.</p></section>`;
 }
 async function runCompare(a, b, run) {
@@ -991,7 +1028,7 @@ function brief() {
   { const same = S.dl && (S.dl.matches || []).filter((m) => m.score >= 60);
     if (same && same.length) L.push(`<b>Même dev probable</b> que ${same.slice(0, 3).map((m) => `<b>${esc(nm(m.name || short(m.mint), 20))}</b> (${m.score} %)`).join(', ')}${same.length > 3 ? ` et ${same.length - 3} autre${same.length > 4 ? 's' : ''}` : ''} : mêmes traces de lancement, voir « Empreinte du dev ».`); }
   if (S.max && S.max.master) { const c = S.max.rows.filter((x) => x.verdict === 'confirmed').length, p = S.max.rows.filter((x) => x.verdict === 'probable').length;
-    L.push(`Mode Max : wallet principal du dev ${addr(S.max.master.w)}${c + p ? ` · <b>${c} autre${c > 1 ? 's' : ''} token${c > 1 ? 's' : ''} confirmé${c > 1 ? 's' : ''}</b>${p ? ` et ${p} probable${p > 1 ? 's' : ''}` : ''}` : ''}.`); }
+    L.push(`Wallet principal du dev : ${addr(S.max.master.w)}${c + p ? ` · <b>${c} autre${c > 1 ? 's' : ''} token${c > 1 ? 's' : ''} confirmé${c > 1 ? 's' : ''}</b>${p ? ` et ${p} probable${p > 1 ? 's' : ''}` : ''}` : ''}.`); }
   if (f) L.push(`${S.mode === 'token' ? 'Le créateur' : 'Ce wallet'} a reçu ses premiers fonds de ${addr(f.funder)} : ${fundAmt(f)} le ${fDate(f.time)}.`);
   if (chainText()) L.push(chainText());
   { const la = launch(); if (la && la.linked.length) L.push(`<b>${la.linked.length} des ${la.others.length} premiers acheteurs</b> ${la.linked.length > 1 ? 'ont été financés' : 'a été financé'} par le créateur ou ses wallets${la.linkedShare > 0 ? ` (<b>${pct1(la.linkedShare)}</b> de la supply achetée au lancement)` : ''}.`); }
