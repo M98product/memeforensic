@@ -295,3 +295,6 @@ tr.dim td{opacity:.55}
 .svc i{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;font-style:normal;font-size:11px;font-weight:700;color:#0b0b0c}
 .svc.big{font-size:22px;padding:4px 14px 4px 5px;border-radius:22px}
 .svc.big i{width:30px;height:30px;font-size:16px}
+
+.svc img.svc-logo{width:18px;height:18px;border-radius:50%;object-fit:cover;background:#fff}
+.svc.big img.svc-logo{width:30px;height:30px}

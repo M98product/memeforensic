@@ -1343,11 +1343,18 @@ function typeLabel(d) {
 }
 
 const SVC_COLOR = { Binance: '#f0b90b', Coinbase: '#1652f0', Kraken: '#7132f5', OKX: '#e6e6e6', Bybit: '#f7a600', KuCoin: '#23af91', 'Gate.io': '#2354e6', Gate: '#2354e6', MEXC: '#1972f5', Bitget: '#00c8d7', HTX: '#2aa8e0', 'Crypto.com': '#1199fa', Robinhood: '#00c805' };
+// Official icon of each service, loaded from the service's own website (never copied or redrawn here).
+// If the icon cannot be loaded, the coloured initial is shown instead.
+const SVC_SITE = { Binance: 'www.binance.com', Coinbase: 'www.coinbase.com', Kraken: 'www.kraken.com', OKX: 'www.okx.com', Bybit: 'www.bybit.com', KuCoin: 'www.kucoin.com', Gate: 'www.gate.com', 'Gate.io': 'www.gate.com', MEXC: 'www.mexc.com', Bitget: 'www.bitget.com', HTX: 'www.htx.com', 'Crypto.com': 'crypto.com', Robinhood: 'robinhood.com' };
+const svcDead = new Set();
 const KIND_TEXT = { exchange: 'Exchange', bridge: 'Bridge', privacy: 'Service de confidentialité', program: 'Programme' };
 function svcBadge(l, big) {
   const base = String(l.name || '?').split(/[\s·(]/)[0];
   const col = SVC_COLOR[base] || SVC_COLOR[l.name] || (l.kind === 'privacy' ? '#b46cff' : l.kind === 'bridge' ? '#5ec8ff' : '#93a4bd');
-  return `<span class="svc ${l.kind}${big ? ' big' : ''}" title="${esc(KIND_TEXT[l.kind] || '')}${l.role ? ` · ${esc(l.role)}` : ''}"><i style="background:${col}">${esc(base.charAt(0).toUpperCase())}</i>${esc(l.name)}</span>`;
+  const site = SVC_SITE[base] || SVC_SITE[l.name];
+  const mono = `<i style="background:${col}">${esc(base.charAt(0).toUpperCase())}</i>`;
+  const icon = site && !svcDead.has(site) ? `<img class="svc-logo" src="https://${site}/favicon.ico" alt="" loading="lazy" referrerpolicy="no-referrer" data-site="${site}" data-col="${col}" data-ch="${esc(base.charAt(0).toUpperCase())}">` : mono;
+  return `<span class="svc ${l.kind}${big ? ' big' : ''}" title="${esc(KIND_TEXT[l.kind] || '')}${l.role ? ` · ${esc(l.role)}` : ''}">${icon}${esc(l.name)}</span>`;
 }
 function addr(a, { full = false, inv = true, roleText = '' } = {}) {
   if (!a) return '<span class="muted">—</span>';
@@ -2029,6 +2036,13 @@ function onInput() {
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2200); }
 
 // ---------------------------------------------------------------- events
+// an icon that fails to load is replaced by the coloured initial (and not requested again)
+document.addEventListener('error', (e) => {
+  const im = e.target;
+  if (!im || !im.classList || !im.classList.contains('svc-logo')) return;
+  svcDead.add(im.dataset.site);
+  const i = document.createElement('i'); i.style.background = im.dataset.col; i.textContent = im.dataset.ch; im.replaceWith(i);
+}, true);
 document.addEventListener('submit', (e) => {
   if (e.target.id !== 'cmpForm' || !S) return;
   e.preventDefault();
