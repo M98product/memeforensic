@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=26">
-<link rel="stylesheet" href="css/site.css?v=26">
+<link rel="stylesheet" href="css/base.css?v=27">
+<link rel="stylesheet" href="css/site.css?v=27">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -41,6 +41,7 @@
     <a href="#preuves">Catégories de preuves</a>
     <a href="#rug">Alerte « possible rug »</a>
     <a href="#devs">Relier les devs</a>
+    <a href="#vues">Affichage et filtres</a>
     <a href="#max">Profondeur Max</a>
     <a href="#traque">Traque</a>
     <a href="#age">Wallets récents</a>
@@ -162,6 +163,12 @@
       </ul>
       <p>Chaque empreinte est gardée dans la base du site et comparée à toutes celles déjà enregistrées. Poids des traces communes : transfert direct entre les deux côtés 97 %, même wallet jetable 95 %, même source 80 %, même destination 70 %, même schéma de camouflage 50 %. Une adresse très active (plus de 100 transactions par jour, souvent un service) compte moins : 50 % comme source, 35 % comme destination ; un exchange compte 10 %. Les poids se combinent. C'est une estimation à partir de règles fixes : des devs différents qui utilisent le même service partagent aussi certaines traces.</p>
       <p>Pour comparer deux tokens directement, collez les deux CA dans la recherche, séparés par un espace. L'empreinte coûte environ 100 à 200 crédits la première fois, puis rien.</p>
+    </section>
+
+    <section id="vues">
+      <h2><span class="n">+</span>Choisir ce que l'on voit, et filtrer</h2>
+      <p>À gauche de la recherche, le menu <strong>Affichage</strong> choisit ce qui s'affiche : « Tout voir », ou une seule vue (Transferts, Transactions, Wallets, Related Tokens, Connections, Exchanges, Deep Trace, Evidence). L'enquête lancée est la même ; seul l'affichage change, et vous pouvez changer de vue sans relancer.</p>
+      <p>Chaque vue a un bouton <strong>Filtrer</strong> : période (24 h, 7 jours, 30 jours, tout), nombre de SOL, âge du wallet (moins ou plus de 7 jours), et selon la vue : actif, wallet, type de preuve, SOL échangés avec le créateur. Les filtres actifs sont rappelés à côté du bouton, « tout afficher » les retire. Ils ne changent que l'affichage, jamais les calculs de liens. Deep Trace n'a pas de filtre : c'est un outil de suivi pas à pas.</p>
     </section>
 
     <section id="max">
@@ -342,7 +349,7 @@ npm test                 # tests du décodeur</code></pre>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=26" type="module"></script>
-<script src="js/docs.js?v=26" type="module"></script>
+<script src="js/common.js?v=27" type="module"></script>
+<script src="js/docs.js?v=27" type="module"></script>
 </body>
 </html>

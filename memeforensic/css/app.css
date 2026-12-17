@@ -298,3 +298,15 @@ tr.dim td{opacity:.55}
 
 .svc img.svc-logo{width:18px;height:18px;border-radius:50%;object-fit:cover;background:#fff}
 .svc.big img.svc-logo{width:30px;height:30px}
+
+/* view selector and « Filtrer » button */
+.filters{align-items:center}
+.filters .f-btn{display:inline-flex;align-items:center;gap:7px}
+.filters .f-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.filters .f-on{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.filters.open{flex-wrap:wrap}
+.f-panel{flex-basis:100%;display:flex;flex-wrap:wrap;gap:12px 22px;padding-top:12px;margin-top:4px;border-top:1px solid var(--line)}
+.f-g{display:grid!important;gap:5px;align-items:start}
+.f-g>span:first-child{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--t3)}
+.f-g.chk>span:last-child{display:flex;align-items:center;gap:7px;height:30px}
+#tabs [data-tab][hidden]{display:none}

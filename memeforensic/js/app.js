@@ -834,19 +834,45 @@ function buildEdges(keep) {
 
 // ---------------------------------------------------------------- display filters (period, amount, asset)
 const PERIODS = [[86400, '24 h'], [7 * 86400, '7 jours'], [30 * 86400, '30 jours'], [0, 'Tout']];
-function F() { if (!S.f) S.f = { period: store.get('fPeriod', 7 * 86400), min: store.get('fMin2', 0.1), asset: store.get('fAsset', 'all'), trades: false, who: 'all' }; return S.f; }
+function F() { if (!S.f) S.f = { period: store.get('fPeriod', 7 * 86400), min: store.get('fMin2', 0.1), asset: store.get('fAsset', 'all'), trades: false, who: 'all', age: store.get('fAge', 'all'), wmin: 0, cat: 'all', open: store.get('fOpen', false) }; return S.f; }
+const ageOK = (a) => F().age === 'all' || ageState(a) === F().age;
 const nowS = () => Math.floor(Date.now() / 1000);
 const inPeriod = (time) => { const p = F().period; return !p || !time || time >= nowS() - p; };
 const periodText = () => ({ 86400: 'les dernières 24 h', 604800: 'les 7 derniers jours', 2592000: 'les 30 derniers jours' }[F().period] || 'tout l\'historique lu');
 const FILTERED = new Set(['transfers', 'transactions', 'connections', 'exchanges', 'tokens']);
+// One « Filtrer » button per view. It opens the filters that make sense for that view: period, amount in SOL,
+// age of the wallets, and a few view-specific ones. Filters only change what is displayed, never the analysis.
+const F_HAS = {
+  period: ['transfers', 'transactions', 'connections', 'exchanges', 'tokens', 'evidence'],
+  amt: ['transfers', 'transactions', 'connections', 'exchanges'],
+  age: ['transfers', 'connections', 'wallets', 'tokens'],
+};
 function filtersBar(tab) {
-  const f = F();
-  const seg = PERIODS.map(([v, t]) => `<button type="button" data-period="${v}" class="${f.period === v ? 'on' : ''}">${t}</button>`).join('');
-  const amt = tab === 'tokens' ? '' : `<label>Montant <select id="fMin">${[[0, 'tous, même les petits paiements'], [0.1, '0,1 SOL et plus'], [1, '1 SOL et plus'], [10, '10 SOL et plus']].map(([v, t]) => `<option value="${v}" ${f.min === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
-  const extra = tab !== 'transfers' ? '' : `<label>Actif <select id="fAsset">${[['all', 'SOL et tokens'], ['sol', 'SOL seulement'], ['tok', 'tokens seulement']].map(([v, t]) => `<option value="${v}" ${f.asset === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-    <label>Wallet <select id="fWho"><option value="all">tous les wallets suivis</option>${keyWallets().map((a) => `<option value="${a}" ${f.who === a ? 'selected' : ''}>${esc((who(a) || ['Wallet'])[0])} · ${short(a)}</option>`).join('')}</select></label>
-    <label class="chk"><input type="checkbox" id="fTrades" ${f.trades ? 'checked' : ''}> inclure les achats et ventes sur DEX</label>`;
-  return `<div class="filters"><div class="seg" role="group" aria-label="Période">${seg}</div>${amt}${extra}</div>`;
+  const f = F(), has = (k) => F_HAS[k].includes(tab);
+  const sel = (id, cur, opts) => `<select id="${id}">${opts.map(([v, t]) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const on = [];
+  if (has('period') && f.period) on.push(PERIODS.find((x) => x[0] === f.period)[1]);
+  if (has('amt') && f.min) on.push(`${String(f.min).replace('.', ',')} SOL et plus`);
+  if (has('age') && f.age !== 'all') on.push(f.age === 'fresh' ? 'wallets de moins de 7 jours' : 'wallets de plus de 7 jours');
+  if (tab === 'wallets' && f.wmin) on.push(`${String(f.wmin).replace('.', ',')} SOL échangés et plus`);
+  if (tab === 'evidence' && f.cat !== 'all') on.push({ facts: 'faits vérifiés', links: 'liens indirects', hyp: 'hypothèses' }[f.cat]);
+  if (tab === 'transfers' && f.asset !== 'all') on.push(f.asset === 'sol' ? 'SOL seulement' : 'tokens seulement');
+  if (tab === 'transfers' && f.who !== 'all') on.push(`wallet ${short(f.who)}`);
+  if (tab === 'transfers' && f.trades) on.push('avec achats et ventes');
+  const head = `<button type="button" class="btn ${on.length ? 'secondary' : 'ghost'} sm f-btn" data-ftoggle="1" aria-expanded="${f.open}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>Filtrer${on.length ? ` · ${on.length}` : ''}</button>
+    <span class="f-on">${on.length ? on.map((x) => `<span class="pill">${esc(x)}</span>`).join(' ') : '<span class="muted small">aucun filtre</span>'}</span>
+    ${on.length ? '<button type="button" class="link small" data-freset="1">tout afficher</button>' : ''}`;
+  if (!f.open) return `<div class="filters">${head}</div>`;
+  const parts = [];
+  if (has('period')) parts.push(`<div class="f-g"><span>Période</span><div class="seg" role="group" aria-label="Période">${PERIODS.map(([v, t]) => `<button type="button" data-period="${v}" class="${f.period === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`);
+  if (has('amt')) parts.push(`<label class="f-g"><span>Nombre de SOL</span>${sel('fMin', f.min, [[0, 'tous, même les petits paiements'], [0.1, '0,1 SOL et plus'], [1, '1 SOL et plus'], [10, '10 SOL et plus'], [50, '50 SOL et plus']])}</label>`);
+  if (has('age')) parts.push(`<label class="f-g"><span>Âge du wallet</span>${sel('fAge', f.age, [['all', 'tous'], ['fresh', 'moins de 7 jours'], ['old', 'plus de 7 jours']])}</label>`);
+  if (tab === 'wallets') parts.push(`<label class="f-g"><span>SOL échangés avec ${S.mode === 'token' ? 'le créateur' : 'l\'adresse'}</span>${sel('fWmin', f.wmin, [[0, 'tous'], [0.1, '0,1 SOL et plus'], [1, '1 SOL et plus'], [10, '10 SOL et plus']])}</label>`);
+  if (tab === 'evidence') parts.push(`<label class="f-g"><span>Type de preuve</span>${sel('fCat', f.cat, [['all', 'toutes'], ['facts', 'faits vérifiés et transferts directs'], ['links', 'financement commun et liens indirects'], ['hyp', 'hypothèses']])}</label>`);
+  if (tab === 'transfers') parts.push(`<label class="f-g"><span>Actif</span>${sel('fAsset', f.asset, [['all', 'SOL et tokens'], ['sol', 'SOL seulement'], ['tok', 'tokens seulement']])}</label>
+    <label class="f-g"><span>Wallet</span><select id="fWho"><option value="all">tous les wallets suivis</option>${keyWallets().map((w) => `<option value="${w}" ${f.who === w ? 'selected' : ''}>${esc((who(w) || ['Wallet'])[0])} · ${short(w)}</option>`).join('')}</select></label>
+    <label class="f-g chk"><span>Trading</span><span><input type="checkbox" id="fTrades" ${f.trades ? 'checked' : ''}> inclure les achats et ventes sur DEX</span></label>`);
+  return `<div class="filters open">${head}<div class="f-panel">${parts.join('')}</div></div>`;
 }
 
 // ---------------------------------------------------------------- plain-language names for addresses
@@ -897,6 +923,7 @@ function transferRows() {
       if (sol && tr.amount < f.min) continue;
       if (!f.trades && (isProgramish(tr.from) || isProgramish(tr.to))) continue;
       if (f.who !== 'all' && tr.from !== f.who && tr.to !== f.who) continue;
+      if (f.age !== 'all' && !ageOK(tr.from) && !ageOK(tr.to)) continue;
       rows.push({ t, tr, trade, first: firstSig.has(`${t.signature}>${tr.to}`) });
     }
   }
@@ -1432,6 +1459,7 @@ const badge = (c) => `<span class="cat c-${CAT[c][1]}">${CAT[c][0]}</span>`;
 
 function render() {
   if (!S) return;
+  applyView();
   renderHead();
   const counts = {
     transfers: transferRows().length, transactions: S.txIndex.size, wallets: walletRows().length, tokens: S.related.size,
@@ -1461,8 +1489,16 @@ function renderHead() {
     <button class="btn ghost sm" data-rerun="1">Relancer</button></div>`;
 }
 
+// « Tout voir » or a single view, chosen next to the search box. A single view hides the other tabs.
+const curView = () => ($('#view') ? $('#view').value : 'all');
+function applyView() {
+  const v = S && S.mode !== 'compare' ? curView() : 'all';
+  for (const b of $$('#tabs [data-tab]')) b.hidden = v !== 'all' && b.dataset.tab !== v;
+  if (S && v !== 'all' && S.tab !== v) { S.tab = v; for (const b of $$('#tabs [data-tab]')) b.setAttribute('aria-selected', b.dataset.tab === v ? 'true' : 'false'); }
+}
 function setTab(t) {
   if (!S) return;
+  if (curView() !== 'all' && t !== curView()) { $('#view').value = 'all'; store.set('view', 'all'); }
   S.tab = t;
   for (const b of $$('#tabs [data-tab]')) b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false');
   render();
@@ -1642,10 +1678,12 @@ const ROLE_HELP = {
   'Financement commun': 'A reçu son premier SOL de la même source qu\'un autre wallet analysé.',
 };
 function wallets() {
-  const rows = walletRows();
+  const allRows = walletRows();
+  const rows = allRows.filter((r) => ageOK(r.addr) && (!F().wmin || r.in + r.out >= F().wmin));
+  if (allRows.length && !rows.length) return `${filtersBar('wallets')}${empty(`Aucun des ${allRows.length} wallets ne correspond aux filtres.`)}`;
   if (!rows.length) return empty(running() ? 'Recherche des wallets associés…' : 'Aucun wallet associé trouvé dans les transactions analysées.');
   rows.sort((a, b) => ((ageState(b.addr) === 'fresh') - (ageState(a.addr) === 'fresh')) || (isKey(b.addr) - isKey(a.addr)) || (b.in + b.out) - (a.in + a.out) || b.roles.size - a.roles.size);
-  return `${sectionHead('Wallets', 'Adresses découvertes et la raison de leur présence. Un lien financier ne signifie pas que deux wallets appartiennent à la même personne.', 'wallets')}
+  return `${filtersBar('wallets')}${rows.length < allRows.length ? `<p class="muted small f-note">${rows.length} wallets affichés sur ${allRows.length}.</p>` : ''}${sectionHead('Wallets', 'Adresses découvertes et la raison de leur présence. Un lien financier ne signifie pas que deux wallets appartiennent à la même personne.', 'wallets')}
   <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Adresse</th><th>Pourquoi elle apparaît</th><th>Première transaction</th><th class="r">${S.mode === 'token' ? 'Reçu du créateur' : 'Reçu de l\'adresse'}</th><th class="r">${S.mode === 'token' ? 'Envoyé au créateur' : 'Envoyé à l\'adresse'}</th><th class="r">Preuves</th><th>Analyse</th></tr></thead><tbody>${rows.slice(0, 300).map((r) => {
     const w = S.W.get(r.addr);
     return `<tr><td>${addr(r.addr)}</td><td>${[...r.roles].map((x) => `<span class="pill" title="${esc(ROLE_HELP[x] || '')}">${esc(x)}</span>`).join(' ')}</td><td class="small">${(() => { const b = birthOf(r.addr), s = ageState(r.addr); return b && b.exact ? `${fDate(b.time)}${r.addr === mainWallet() ? '' : s === 'fresh' ? ' <span class="pill age-f">moins de 7 j</span>' : ' <span class="pill age-o">plus de 7 j</span>'}` : s === 'old' ? `avant le ${fDate(b.before)} <span class="pill age-o">plus de 7 j</span>` : '<span class="muted">non vérifié</span>'; })()}</td><td class="r">${r.out ? `${fmt(r.out)} SOL` : '—'}</td><td class="r">${r.in ? `${fmt(r.in)} SOL` : '—'}</td>
@@ -1731,7 +1769,7 @@ function relatedTokens() {
   const onlyFresh = hasHelius() && !S.relAll;
   const up = upstream();
   const outP = all.filter((r) => !inPeriod(r.time)).length;
-  const R = all.filter((r) => inPeriod(r.time)).filter((r) => !onlyFresh || relCounted(r.creator)).map((r) => ({ ...r, link: tokenLink(r) })).sort((a, b) => ((b.link && b.link.score) || 0) - ((a.link && a.link.score) || 0) || (b.time || 0) - (a.time || 0));
+  const R = all.filter((r) => inPeriod(r.time) && ageOK(r.creator)).filter((r) => !onlyFresh || relCounted(r.creator)).map((r) => ({ ...r, link: tokenLink(r) })).sort((a, b) => ((b.link && b.link.score) || 0) - ((a.link && a.link.score) || 0) || (b.time || 0) - (a.time || 0));
   const scanned = [...S.W.values()].filter((w) => w.analyzed);
   const intro = `Tokens initialisés par les ${scanned.length} wallets explorés autour de ${L.main ? short(L.main) : 'l\'adresse'} : sa chaîne de financement, les wallets qu'il a financés, ceux financés par les mêmes sources et ceux liés par un transfert direct de tokens.${window.__mfStatus && window.__mfStatus.historyFrom ? ` Fournisseur limité aux transactions depuis le ${fDT(window.__mfStatus.historyFrom)}.` : ''}`;
   const ageSel = hasHelius() ? `<label class="small">Wallets <select id="relAll"><option value="0" ${S.relAll ? '' : 'selected'}>créateur, ses financeurs en amont et wallets de moins de 7 jours</option><option value="1" ${S.relAll ? 'selected' : ''}>tous, y compris plus anciens (${all.length} tokens)</option></select></label>` : '';
@@ -1757,7 +1795,7 @@ function relatedTokens() {
 
 // ---------------- Connections
 function connections() {
-  const E = edgesInPeriod().filter((e) => (isKey(e.from) || isKey(e.to)) && (!F().min || e.sol >= F().min)).sort((a, b) => b.sol - a.sol || b.count - a.count);
+  const E = edgesInPeriod().filter((e) => (isKey(e.from) || isKey(e.to)) && (!F().min || e.sol >= F().min) && (ageOK(e.from) || ageOK(e.to))).sort((a, b) => b.sol - a.sol || b.count - a.count);
   if (!E.length) return filtersBar('connections') + empty(running() ? 'Construction des connexions…' : 'Aucune connexion directe dans les transactions analysées.');
   return `${filtersBar('connections')}${sectionHead('Connections', 'Transferts directs entre les wallets analysés et leurs contreparties, regroupés par sens. Chaque ligne renvoie aux transactions qui la prouvent.', 'connections')}
   ${graphSvg(E.slice(0, 40))}
@@ -1938,12 +1976,15 @@ function runPath(from, to) {
 
 // ---------------- Evidence
 function evidence() {
-  const R = relations();
+  const CATS = { facts: ['verified', 'direct'], links: ['shared', 'indirect'], hyp: ['probable', 'hypothesis', 'unknown'] };
+  const RA = relations();
+  const R = RA.filter((r) => inPeriod(r.time) && (F().cat === 'all' || CATS[F().cat].includes(r.cat)));
+  if (RA.length && !R.length) return `${filtersBar('evidence')}${empty(`Aucune des ${RA.length} preuves ne correspond aux filtres.`)}`;
   if (!R.length) return empty(running() ? 'Collecte des preuves…' : 'Aucune relation établie dans les données analysées.');
   const order = ['verified', 'direct', 'shared', 'indirect', 'probable', 'hypothesis', 'unknown'];
   R.sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat) || (b.time || 0) - (a.time || 0));
   const legend = order.map((c) => `<li>${badge(c)} <span class="muted small">${({ verified: 'fait lu directement dans une transaction', direct: 'transfert entre deux adresses', indirect: 'lien via une adresse intermédiaire', shared: 'même source de premier financement', probable: 'montants et horaires proches : hypothèse', hypothesis: 'déduction non vérifiée', unknown: 'information présente mais non concluante' })[c]}</span></li>`).join('');
-  return `${sectionHead('Evidence', 'Toutes les relations affichées dans l\'enquête, classées des faits vérifiés aux hypothèses, avec les transactions qui les prouvent.', 'evidence')}
+  return `${filtersBar('evidence')}${R.length < RA.length ? `<p class="muted small f-note">${R.length} preuves affichées sur ${RA.length}.</p>` : ''}${sectionHead('Evidence', 'Toutes les relations affichées dans l\'enquête, classées des faits vérifiés aux hypothèses, avec les transactions qui les prouvent.', 'evidence')}
   <ul class="legend">${legend}</ul>
   <div class="ev">${R.slice(0, 500).map((r) => `<article class="ev-i">${badge(r.cat)}<h4>${esc(r.title)}</h4><p>${esc(r.text)}</p>
   <div class="ev-s">${[...new Set(r.sigs)].slice(0, 4).map((s) => sigLink(s)).join(' ')}${new Set(r.sigs).size > 4 ? `<span class="muted small">+${new Set(r.sigs).size - 4} autres</span>` : ''}</div></article>`).join('')}</div>`;
@@ -2174,12 +2215,18 @@ document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-close]') || e.target.classList.contains('modal')) { $('#txd').innerHTML = ''; }
 });
 document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-ftoggle]') && S) { F().open = !F().open; store.set('fOpen', F().open); render(); return; }
+  if (e.target.closest('[data-freset]') && S) { Object.assign(F(), { period: 0, min: 0, age: 'all', wmin: 0, cat: 'all', asset: 'all', who: 'all', trades: false }); store.set('fPeriod', 0); store.set('fMin2', 0); store.set('fAge', 'all'); store.set('fAsset', 'all'); render(); return; }
   const p = e.target.closest('[data-period]');
   if (p && S) { F().period = Number(p.dataset.period); store.set('fPeriod', F().period); render(); return; }
   const g = e.target.closest('[data-goto]');
   if (g && S) setTab(g.dataset.goto);
 });
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'view') { store.set('view', e.target.value); if (S) { if (e.target.value === 'all' && S.tab !== 'overview') setTab('overview'); else render(); } return; }
+  if (e.target.id === 'fAge' && S) { F().age = e.target.value; store.set('fAge', F().age); render(); }
+  if (e.target.id === 'fWmin' && S) { F().wmin = Number(e.target.value) || 0; render(); }
+  if (e.target.id === 'fCat' && S) { F().cat = e.target.value; render(); }
   if (e.target.id === 'fMin' && S) { F().min = Number(e.target.value) || 0; store.set('fMin2', F().min); render(); }
   if (e.target.id === 'fAsset' && S) { F().asset = e.target.value; store.set('fAsset', F().asset); render(); }
   if (e.target.id === 'fWho' && S) { F().who = e.target.value; render(); }
@@ -2210,6 +2257,7 @@ addEventListener('popstate', () => { const q = new URLSearchParams(location.sear
   } catch (e) {
     const p = $('#prov'); p.hidden = false; p.className = 'prov err'; p.innerHTML = '<i></i>API indisponible'; p.title = e.message;
   }
+  { const v = store.get('view', 'all'); if ($('#view') && [...$('#view').options].some((o) => o.value === v)) $('#view').value = v; }
   const q = new URLSearchParams(location.search).get('q');
   if (q) { $('#q').value = q; onInput(); investigate(q, { push: false }); }
   setInterval(() => { if (getWatch().length) pollWatch(); }, 30000);
