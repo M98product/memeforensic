@@ -48,6 +48,7 @@ const isDust = (tr) => (tr.asset === 'SOL' && tr.amount <= DUST) || ((tr.asset =
 const DEPTH = {
   quick: { name: 'Rapide', originPages: 4, walletTx: 50, creatorTx: 100, cascade: 0, cascadeTx: 0, walletOrigin: 2 },
   standard: { name: 'Standard', originPages: 20, walletTx: 300, creatorTx: 500, cascade: 5, siblings: 4, ring2: 0, fresh: 15, ageChecks: 80, levels: 4, cascadeTx: 200, walletOrigin: 5, chain: 6, holders: 12, early: 12 },
+  max: { name: 'Max', originPages: 20, walletTx: 300, creatorTx: 500, cascade: 5, siblings: 4, ring2: 0, fresh: 15, ageChecks: 80, levels: 4, cascadeTx: 200, walletOrigin: 5, chain: 6, holders: 12, early: 12, max: true },
   deep: { name: 'Approfondie', originPages: 100, walletTx: 1000, creatorTx: 2000, cascade: 10, siblings: 10, ring2: 6, fresh: 50, ageChecks: 300, levels: 8, cascadeTx: 500, walletOrigin: 20, chain: 12, holders: 20, early: 25 },
 };
 
@@ -364,6 +365,65 @@ async function runDevLinks(mint, run) {
   } catch (e) { if (e instanceof Cancelled) throw e; S.dl = { error: e.message }; st.fail(e); }
   render();
 }
+// Max mode: main wallet of the dev, tokens it bought at launch, verification of each one (see lib/devlinks.js).
+async function runMax(mint, run) {
+  if (!S.depth.max || !hasHelius()) return;
+  const M = S.max = { state: 'run', master: null, rows: [], note: null, scanned: 0 };
+  const fp = S.dl && S.dl.fp;
+  if (!fp || !fp.source) { M.state = 'done'; M.note = 'Source des fonds du dev non identifiée : le mode Max ne peut pas chercher son wallet principal.'; return; }
+  if (fp.source.kind === 'exchange') { M.state = 'done'; M.note = `Les fonds du dev viennent de ${fp.source.label} : la piste on-chain s'arrête à l'exchange, pas de wallet principal à chercher.`; return; }
+  const s1 = step('Mode Max : wallet principal du dev (finance la source et achète au lancement)');
+  try {
+    const r = await api('masters', { source: fp.source.addr, mint }); alive(run);
+    M.masters = r.masters; M.others = r.others; M.earlyBuyers = r.earlyBuyers;
+    if (!r.masters.length) { M.state = 'done'; M.note = `Aucun des ${r.funders} wallets qui financent la source ne figure parmi les ${r.earlyBuyers} premiers acheteurs du token : wallet principal non identifié.`; s1.warn(M.note); return; }
+    M.master = r.masters[0];
+    s1.done(`${short(M.master.w)} : a envoyé ${fmt(M.master.sent)} SOL à la source et acheté ${M.master.delay <= 0 ? 'dans la seconde' : `${M.master.delay} s`} après la création`);
+  } catch (e) { if (e instanceof Cancelled) throw e; M.state = 'done'; M.note = e.message; s1.fail(e); return; }
+  const s2 = step('Mode Max : tokens achetés par le wallet principal');
+  let cand = [];
+  try {
+    const r = await api('wmints', { address: M.master.w, pages: 10 }); alive(run);
+    M.scanned = r.scanned; M.from = r.oldest; M.histDone = r.done;
+    cand = r.tokens.filter((t) => t.buys > 0 && t.mint !== mint).slice(0, 40);
+    M.total = r.tokens.length;
+    s2.done(`${r.tokens.length} tokens dans ses ${fmt(r.scanned)} dernières transactions (depuis le ${fDate(r.oldest)}) · ${cand.length} à vérifier`);
+  } catch (e) { if (e instanceof Cancelled) throw e; M.state = 'done'; M.note = e.message; s2.fail(e); return; }
+  const s3 = step(`Mode Max : vérification de ${cand.length} tokens (création, délai d'achat, financement du dev)`);
+  const names = new Map(cand.map((t) => [t.mint, t]));
+  for (let i = 0; i < cand.length; i += 5) {
+    const part = cand.slice(i, i + 5);
+    try {
+      const r = await api('maxscan', { master: M.master.w, source: fp.source.addr, items: part.map((t) => `${t.mint}:${t.first}`).join(',') }); alive(run);
+      const again = [];
+      for (const row of r.rows) { const t = names.get(row.mint) || {}; if (row.verdict === 'skipped') again.push(t); else M.rows.push({ ...row, name: row.name || t.name, symbol: row.symbol || t.symbol, liquidity: t.liquidity }); }
+      if (again.length && again.length < part.length) cand.splice(i + 5, 0, ...again);
+    } catch (e) { if (e instanceof Cancelled) throw e; for (const t of part) M.rows.push({ mint: t.mint, name: t.name, verdict: 'error', why: e.message }); }
+    s3.update(`${Math.min(i + 5, cand.length)}/${cand.length}`); render();
+  }
+  const n = (k) => M.rows.filter((x) => x.verdict === k).length;
+  M.state = 'done';
+  s3.done(`${n('confirmed')} confirmé${n('confirmed') > 1 ? 's' : ''}, ${n('probable')} probable${n('probable') > 1 ? 's' : ''}, ${n('late') + n('nocreation')} sans lien, ${n('error')} en erreur`);
+}
+function maxBox() {
+  const M = S.max;
+  if (!M) return '';
+  const head = '<h3>Mode Max · autres tokens du dev</h3>';
+  if (M.note && !M.master) return `<section class="box">${head}<p class="muted">${esc(M.note)}</p></section>`;
+  if (!M.master) return `<section class="box">${head}<p class="muted">Recherche du wallet principal…</p></section>`;
+  const V = { confirmed: ['Confirmé', 'l4'], probable: ['Probable', 'l3'] };
+  const rows = M.rows.filter((x) => V[x.verdict]).sort((a, b) => (a.verdict === b.verdict ? (b.created || 0) - (a.created || 0) : a.verdict === 'confirmed' ? -1 : 1));
+  const rest = M.rows.filter((x) => !V[x.verdict]);
+  const devs = new Map(); for (const x of rows) if (x.dev) devs.set(x.dev, (devs.get(x.dev) || 0) + 1);
+  return `<section class="box dev-fp">${head}
+  <ul class="fp"><li>Wallet principal du dev : ${addr(M.master.w)} — a envoyé <b>${fmt(M.master.sent)} SOL</b> à la source ${M.master.sig ? sigLink(M.master.sig, 4) : ''} et acheté ce token <b>${M.master.delay <= 0 ? 'dans la seconde' : `${M.master.delay} s`}</b> après sa création ${M.master.buySig ? sigLink(M.master.buySig, 4) : ''}.</li>
+  <li>${fmt(M.scanned)} de ses transactions lues${M.from ? `, depuis le ${fDate(M.from)}` : ''}${M.histDone ? ' (tout son historique)' : ' : son historique est plus long'} · ${M.rows.length} tokens vérifiés${M.state === 'run' ? ' pour l\'instant…' : ''}.</li></ul>
+  ${rows.length ? `<div class="tbl-wrap in"><table class="tbl"><thead><tr><th>Token</th><th>Verdict</th><th>Pourquoi</th><th>Créé le</th><th>Dev</th><th></th></tr></thead><tbody>${rows.map((x) => `<tr><td><b>${esc(nm(x.name || 'Nom inconnu'))}</b> <span class="muted">${esc(nm(x.symbol || '', 10))}</span><div>${addr(x.mint, { inv: false })}</div></td>
+    <td><span class="lk ${V[x.verdict][1]}"><b>${V[x.verdict][0]}</b></span></td><td class="why">${esc(x.why || '')} ${x.proof ? sigLink(x.proof, 4) : ''}</td><td>${fDT(x.created)}</td>
+    <td>${addr(x.dev)}${devs.get(x.dev) > 1 ? `<div class="muted small">${devs.get(x.dev)} tokens de cette liste</div>` : ''}</td><td><button class="btn ghost sm" data-inv="${x.mint}">Investiguer</button></td></tr>`).join('')}</tbody></table></div>` : `<p class="muted small">${M.state === 'run' ? 'Vérification en cours…' : 'Aucun autre token acheté au lancement par ce wallet dans les transactions lues.'}</p>`}
+  ${rest.length ? `<p class="muted small">${rest.filter((x) => x.verdict === 'late').length} tokens achetés plus d'une minute après leur création (trading ordinaire, non retenus), ${rest.filter((x) => x.verdict === 'nocreation').length} sans création lisible, ${rest.filter((x) => x.verdict === 'error').length} en erreur.</p>` : ''}
+  <p class="muted small"><b>Confirmé</b> : le dev du token a été financé par la même source ou par le wallet principal, transaction à l'appui. <b>Probable</b> : le wallet principal l'a acheté dans la minute suivant la création, mais le dev a été financé ailleurs — il peut s'agir du même dev par une autre route, ou d'un autre dev qu'il suit. Ce sont des indices, pas une preuve d'identité.</p></section>`;
+}
 async function runCompare(a, b, run) {
   S.mode = 'compare'; S.cmpQ = [a, b];
   const st = step('Empreinte des deux devs et comparaison');
@@ -432,7 +492,7 @@ async function runToken(mint, run) {
     await analyzeWallet(creator, { tx: S.depth.creatorTx, origin: S.depth.walletOrigin, run, label: `${who} ${short(creator)}` });
     const ma = S.token.mintAuthority;
     if (ma && ma !== creator && S.det && W(ma)) role(ma, 'Mint authority actuelle');
-    if (S.creation && S.creation.status === 'found') await runDevLinks(mint, run);
+    if (S.creation && S.creation.status === 'found') { await runDevLinks(mint, run); await runMax(mint, run); }
   }
   await cascade(creator, run);
   await holdersFunding(run);
@@ -930,6 +990,8 @@ function brief() {
   if (S.mode === 'token' && S.creation && S.creation.time) L.push(`<b>${esc(nm((S.token && S.token.name) || 'Ce token', 30))}</b> a été créé le ${fDT(S.creation.time)} par ${addr(m)}${b && b.exact ? `, un wallet qui existe depuis le ${fDate(b.time)}` : ''}.`);
   { const same = S.dl && (S.dl.matches || []).filter((m) => m.score >= 60);
     if (same && same.length) L.push(`<b>Même dev probable</b> que ${same.slice(0, 3).map((m) => `<b>${esc(nm(m.name || short(m.mint), 20))}</b> (${m.score} %)`).join(', ')}${same.length > 3 ? ` et ${same.length - 3} autre${same.length > 4 ? 's' : ''}` : ''} : mêmes traces de lancement, voir « Empreinte du dev ».`); }
+  if (S.max && S.max.master) { const c = S.max.rows.filter((x) => x.verdict === 'confirmed').length, p = S.max.rows.filter((x) => x.verdict === 'probable').length;
+    L.push(`Mode Max : wallet principal du dev ${addr(S.max.master.w)}${c + p ? ` · <b>${c} autre${c > 1 ? 's' : ''} token${c > 1 ? 's' : ''} confirmé${c > 1 ? 's' : ''}</b>${p ? ` et ${p} probable${p > 1 ? 's' : ''}` : ''}` : ''}.`); }
   if (f) L.push(`${S.mode === 'token' ? 'Le créateur' : 'Ce wallet'} a reçu ses premiers fonds de ${addr(f.funder)} : ${fundAmt(f)} le ${fDate(f.time)}.`);
   if (chainText()) L.push(chainText());
   { const la = launch(); if (la && la.linked.length) L.push(`<b>${la.linked.length} des ${la.others.length} premiers acheteurs</b> ${la.linked.length > 1 ? 'ont été financés' : 'a été financé'} par le créateur ou ses wallets${la.linkedShare > 0 ? ` (<b>${pct1(la.linkedShare)}</b> de la supply achetée au lancement)` : ''}.`); }
@@ -1243,10 +1305,17 @@ function typeLabel(d) {
     exchange: `Exchange · ${d.label && d.label.name}`, program: `Programme${d.programName ? ` · ${d.programName}` : ''}`, 'program-account': `Compte de programme${d.ownerProgramName ? ` · ${d.ownerProgramName}` : ''}`, 'token-account': 'Compte de token' })[d.type] || d.type;
 }
 
+const SVC_COLOR = { Binance: '#f0b90b', Coinbase: '#1652f0', Kraken: '#7132f5', OKX: '#e6e6e6', Bybit: '#f7a600', KuCoin: '#23af91', 'Gate.io': '#2354e6', Gate: '#2354e6', MEXC: '#1972f5', Bitget: '#00c8d7', HTX: '#2aa8e0', 'Crypto.com': '#1199fa', Robinhood: '#00c805' };
+const KIND_TEXT = { exchange: 'Exchange', bridge: 'Bridge', privacy: 'Service de confidentialité', program: 'Programme' };
+function svcBadge(l, big) {
+  const base = String(l.name || '?').split(/[\s·(]/)[0];
+  const col = SVC_COLOR[base] || SVC_COLOR[l.name] || (l.kind === 'privacy' ? '#b46cff' : l.kind === 'bridge' ? '#5ec8ff' : '#93a4bd');
+  return `<span class="svc ${l.kind}${big ? ' big' : ''}" title="${esc(KIND_TEXT[l.kind] || '')}${l.role ? ` · ${esc(l.role)}` : ''}"><i style="background:${col}">${esc(base.charAt(0).toUpperCase())}</i>${esc(l.name)}</span>`;
+}
 function addr(a, { full = false, inv = true, roleText = '' } = {}) {
   if (!a) return '<span class="muted">—</span>';
   const l = S && labelFor(a);
-  const tag = l ? `<span class="tag ${l.kind}">${esc(l.name)}</span>` : '';
+  const tag = l ? (l.kind === 'program' ? `<span class="tag ${l.kind}">${esc(l.name)}</span>` : svcBadge(l)) : '';
   return `<span class="addr">${tag}<a class="mono" href="${SOLSCAN.account(a)}" target="_blank" rel="noopener" title="${esc(a)}">${esc(full ? a : short(a, 5))}</a>`
     + `<button class="mini" data-copy="${esc(a)}" title="Copier l'adresse" aria-label="Copier">${ICON.copy}</button>`
     + (inv && a !== (S && S.target) ? `<button class="mini" data-inv="${esc(a)}" title="Lancer une investigation sur cette adresse" aria-label="Investiguer">${ICON.search}</button>` : '')
@@ -1285,7 +1354,7 @@ function renderHead() {
   const d = S.det;
   let title = esc(short(S.q, 8)), sub = '';
   if (S.token) { title = `${esc(nm(S.token.name || 'Token sans nom', 40))}${S.token.symbol ? ` <span class="muted">${esc(nm(S.token.symbol, 14))}</span>` : ''}`; sub = 'Token Solana'; }
-  else if (d && d.type === 'exchange') { title = esc(d.label.name); sub = `Exchange · ${esc(d.label.role)}`; }
+  else if (d && d.type === 'exchange') { title = svcBadge(d.label, true); sub = `Exchange · ${esc(d.label.role)}`; }
   else if (d) sub = esc(typeLabel(d));
   { const dc = S.token ? devCluster() : null; if (dc && dc.level === 'high') title += ' <span class="rug-badge">Possible rug</span>'; }
   const watchable = S.target && S.mode !== 'signature';
@@ -1342,7 +1411,7 @@ function overview() {
   const T = S.token;
   const st = window.__mfStatus;
   const lim = st && st.onlyPublic ? `<div class="alert warn lim-b"><b>Mode gratuit : historique limité</b><p>Le RPC public utilisé ne garde que les transactions depuis le ${st.historyFrom ? fDT(st.historyFrom) : 'dernier jour ou deux'}, et ne donne pas la liste des holders. Les résultats ci-dessous sont réels mais incomplets pour les adresses plus anciennes. L'administrateur du site peut lever cette limite avec une clé Helius gratuite.</p></div>` : '';
-  return `${lim}${rugBanner()}${brief()}${devBox()}<div class="cards">${cards.join('')}</div>
+  return `${lim}${rugBanner()}${brief()}${maxBox()}${devBox()}<div class="cards">${cards.join('')}</div>
   <div class="two">
     <section class="box"><h3>Principaux constats</h3>${R.length ? `<ul class="risks">${R.map((r) => `<li class="r-${r.lvl}">${esc(r.text)}</li>`).join('')}</ul>` : `<p class="muted">${running() ? 'En attente des données…' : 'Aucun constat particulier dans les données analysées.'}</p>`}
       <p class="muted small">Faits tirés des transactions lues. Ce ne sont pas des accusations : un constat se vérifie avec les preuves (onglet Evidence).</p></section>

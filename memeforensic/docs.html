@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=22">
-<link rel="stylesheet" href="css/site.css?v=22">
+<link rel="stylesheet" href="css/base.css?v=23">
+<link rel="stylesheet" href="css/site.css?v=23">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -41,6 +41,7 @@
     <a href="#preuves">Catégories de preuves</a>
     <a href="#rug">Alerte « possible rug »</a>
     <a href="#devs">Relier les devs</a>
+    <a href="#max">Profondeur Max</a>
     <a href="#traque">Traque</a>
     <a href="#age">Wallets récents</a>
     <a href="#lien">Lien entre tokens</a>
@@ -161,6 +162,18 @@
       </ul>
       <p>Chaque empreinte est gardée dans la base du site et comparée à toutes celles déjà enregistrées. Poids des traces communes : transfert direct entre les deux côtés 97 %, même wallet jetable 95 %, même source 80 %, même destination 70 %, même schéma de camouflage 50 %. Une adresse très active (plus de 100 transactions par jour, souvent un service) compte moins : 50 % comme source, 35 % comme destination ; un exchange compte 10 %. Les poids se combinent. C'est une estimation à partir de règles fixes : des devs différents qui utilisent le même service partagent aussi certaines traces.</p>
       <p>Pour comparer deux tokens directement, collez les deux CA dans la recherche, séparés par un espace. L'empreinte coûte environ 100 à 200 crédits la première fois, puis rien.</p>
+    </section>
+
+    <section id="max">
+      <h2><span class="n">+</span>Profondeur Max : retrouver les autres tokens du dev</h2>
+      <p>La profondeur « Max » ajoute à l'enquête Standard un raisonnement en quatre temps :</p>
+      <ol class="dl">
+        <li>L'empreinte du token donne la <strong>source</strong> des fonds du dev.</li>
+        <li>Les wallets qui financent cette source sont comparés aux <strong>premiers acheteurs</strong> du token. Un wallet qui paie la source et achète le token dans les secondes suivant sa création est retenu comme <strong>wallet principal</strong> du dev.</li>
+        <li>Les 1 000 dernières transactions de ce wallet sont lues : chaque token qu'il a acheté est un candidat (40 au plus).</li>
+        <li>Pour chaque candidat, la création et le financement du dev sont vérifiés. <strong>Confirmé</strong> : dev financé par la même source ou par le wallet principal. <strong>Probable</strong> : acheté par le wallet principal dans la minute suivant la création, dev financé ailleurs. Au-delà d'une minute, le token n'est pas retenu.</li>
+      </ol>
+      <p>Coût : celui de l'enquête Standard plus environ 500 à 2 500 crédits. Si les fonds du dev viennent d'un exchange, ou si aucun financeur de la source n'a acheté au lancement, le mode Max le dit et s'arrête.</p>
     </section>
 
     <section id="traque">
@@ -321,7 +334,7 @@ npm test                 # tests du décodeur</code></pre>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=22" type="module"></script>
-<script src="js/docs.js?v=22" type="module"></script>
+<script src="js/common.js?v=23" type="module"></script>
+<script src="js/docs.js?v=23" type="module"></script>
 </body>
 </html>
