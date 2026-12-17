@@ -885,6 +885,7 @@ function fpLines(fp) {
   else if (fp.stop === 'label' && s) L.push(`Les fonds viennent de <b>${esc(s.label)}</b> : ${s.kind === 'exchange' ? 'un exchange, la piste on-chain s\'arrête là' : 'adresse connue'}.`);
   else if (fp.stop === 'limit') L.push('Chaîne de camouflage plus longue que 14 wallets : remontée arrêtée.');
   else if (fp.stop === 'none') L.push('Haut de la chaîne atteint : aucun financement plus ancien.');
+  else if (fp.stop === 'unknown') L.push('Remontée interrompue : l\'activité d\'un wallet de la chaîne n\'a pas pu être lue. Relancez l\'enquête pour réessayer.');
   for (const x of fp.cashout || []) L.push(`Après le lancement : <b>${fmt(x.amount)} SOL</b> envoyés à ${x.label ? `<b>${esc(x.label)}</b> ` : ''}${addr(x.to)}${actText(x.activity)} · ${sigLink(x.sig, 4)}`);
   if (!(fp.cashout || []).length) L.push('Après le lancement : aucun envoi de 0,5 SOL ou plus vers un wallet dans l\'historique lu.');
   return L;

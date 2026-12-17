@@ -10,7 +10,7 @@ const hopsB = [0.050433648, 0.012609662, 0.012610912, 0.012612162, 0.050453648, 
   .map((amount, i) => ({ wallet: 'b' + i, funder: 'b' + (i + 1), amount, asset: 'SOL', time: 1794765884 - i * 2, sig: 'sb' + i }));
 const SRC = '5C6MNuDSR2NFvCS7L9oEpY7UDq1Q2RxetdDXT4ojuP2g', DST = '21wG4F3ZR8gwGC47CkpD6ySBUgH9AABtYMBWFiYdTTgv';
 const fp = (dev, hops, src, dst, extra = {}) => ({
-  v: 3, dev, hops: [...hops, { wallet: hops[hops.length - 1].funder, funder: src, amount: 0.6, asset: 'SOL', fromSource: true, sig: 'src' + dev }],
+  v: 4, dev, hops: [...hops, { wallet: hops[hops.length - 1].funder, funder: src, amount: 0.6, asset: 'SOL', fromSource: true, sig: 'src' + dev }],
   hopCount: hops.length, pattern: patternOf(hops), creationSig: 'c' + dev,
   source: { addr: src, sig: 'src' + dev, activity: { perDay: 18 } },
   cashout: dst ? [{ to: dst, amount: dev === 'A' ? 8.7941 : 13.9255, sig: 'out' + dev, activity: { perDay: 220 } }] : [], ...extra,
