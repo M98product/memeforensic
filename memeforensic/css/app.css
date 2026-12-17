@@ -279,3 +279,13 @@ tr.dim td{opacity:.55}
 
 .tbl tr.hl td{background:rgba(255,106,19,.06)}
 .cont{margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+
+/* dev fingerprint */
+.fp{display:grid;gap:7px;font-size:14px;line-height:1.5;margin-bottom:6px}
+.fp li{padding-left:16px;position:relative}
+.fp li::before{content:'';position:absolute;left:0;top:.62em;width:6px;height:6px;border-radius:2px;background:var(--t3)}
+.dev-fp .why{font-size:12.5px;color:var(--t2);min-width:260px;max-width:440px;white-space:normal}
+.dev-fp .why ol{list-style:decimal;padding-left:16px;display:grid;gap:3px}
+.cmp-f{margin:14px 0 10px;display:grid;gap:6px}
+.cmp-f div{display:flex;gap:8px;flex-wrap:wrap}
+.cmp-f .inp{flex:1;min-width:220px;height:32px}

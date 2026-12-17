@@ -8,8 +8,8 @@
 <meta name="theme-color" content="#0b0b0c">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/base.css?v=20">
-<link rel="stylesheet" href="css/site.css?v=20">
+<link rel="stylesheet" href="css/base.css?v=21">
+<link rel="stylesheet" href="css/site.css?v=21">
 </head>
 <body class="docs-page">
 <a class="skip" href="#main">Aller au contenu</a>
@@ -40,6 +40,7 @@
     <h4>Comprendre</h4>
     <a href="#preuves">Catégories de preuves</a>
     <a href="#rug">Alerte « possible rug »</a>
+    <a href="#devs">Relier les devs</a>
     <a href="#traque">Traque</a>
     <a href="#age">Wallets récents</a>
     <a href="#lien">Lien entre tokens</a>
@@ -148,6 +149,18 @@
       <p>Avec une clé Helius, l'enquête part du wallet qui a créé le token et suit, niveau après niveau, chaque wallet relié par un transfert réel : premier financement, SOL envoyé ou reçu (0,2 SOL ou plus par transaction), transfert direct de tokens. Pour chacun, la date de la première transaction est lue (1 crédit).</p>
       <p><strong>Un wallet est compté s'il a moins de 7 jours</strong> : sa première transaction date de moins de 7 jours avant la création du token analysé, ou d'après (pour un wallet analysé seul : moins de 7 jours avant l'enquête). Ces wallets sont analysés en entier et leurs propres liens sont suivis à leur tour, jusqu'à ce qu'il n'en reste plus ou que la limite de la profondeur soit atteinte (15 wallets sur 4 niveaux en Standard, 50 sur 8 en Approfondie). Quand la limite est atteinte, l'étape l'indique avec le nombre de wallets non explorés.</p>
       <p>Les wallets plus anciens, ou dont l'âge n'a pas pu être établi, restent visibles mais ne sont ni suivis ni comptés : ils sortent du pourcentage du groupe du créateur et, par défaut, de Related Tokens. Le créateur lui-même est toujours compté, quel que soit son âge.</p>
+    </section>
+
+    <section id="devs">
+      <h2><span class="n">+</span>Relier les devs entre eux</h2>
+      <p>Un dev qui lance avec un nouveau wallet à chaque fois garde souvent ses habitudes. Pour chaque token analysé, MemeForensic calcule une <strong>empreinte du dev</strong> :</p>
+      <ul class="dl">
+        <li><strong>Chaîne de camouflage</strong> : les wallets jetables (4 transactions au plus dans toute leur vie) par lesquels l'argent passe avant le lancement, leur nombre, leur durée et le schéma des montants (par exemple 1 · ¼ · ¼ · ¼ · 1 · ½ · ½ · ½).</li>
+        <li><strong>Source</strong> : le premier wallet au-dessus de la chaîne qui n'est pas jetable.</li>
+        <li><strong>Destinations</strong> : où le dev envoie ses SOL (0,5 SOL ou plus) après le lancement.</li>
+      </ul>
+      <p>Chaque empreinte est gardée dans la base du site et comparée à toutes celles déjà enregistrées. Poids des traces communes : transfert direct entre les deux côtés 97 %, même wallet jetable 95 %, même source 80 %, même destination 70 %, même schéma de camouflage 50 %. Une adresse très active (plus de 100 transactions par jour, souvent un service) compte moins : 50 % comme source, 35 % comme destination ; un exchange compte 10 %. Les poids se combinent. C'est une estimation à partir de règles fixes : des devs différents qui utilisent le même service partagent aussi certaines traces.</p>
+      <p>Pour comparer deux tokens directement, collez les deux CA dans la recherche, séparés par un espace. L'empreinte coûte environ 100 à 200 crédits la première fois, puis rien.</p>
     </section>
 
     <section id="traque">
@@ -308,7 +321,7 @@ npm test                 # tests du décodeur</code></pre>
     <div class="foot-bottom"><span>Données publiques de la blockchain Solana. Aucune clé privée, aucune seed phrase demandée.</span><span>Rien ici n'est un conseil financier.</span></div>
   </div>
 </footer>
-<script src="js/common.js?v=20" type="module"></script>
-<script src="js/docs.js?v=20" type="module"></script>
+<script src="js/common.js?v=21" type="module"></script>
+<script src="js/docs.js?v=21" type="module"></script>
 </body>
 </html>

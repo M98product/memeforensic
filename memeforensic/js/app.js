@@ -324,6 +324,8 @@ async function investigate(q, { push = true } = {}) {
   setTab('overview');
   render();
 
+  const two = q.split(/[\s,;]+/).filter((x) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x));
+  if (two.length === 2) { await runCompare(two[0], two[1], run); if (S && S.run === run) finish(); return; }
   try {
     const sd = step('Vérification du format et détection du type');
     let det;
@@ -350,6 +352,24 @@ async function investigate(q, { push = true } = {}) {
 }
 
 function finish() { S.finished = true; renderSteps(); render(); setTimeout(() => { if (S && S.finished && !S.steps.some((s) => s.state === 'err')) $('#progress').open = false; }, 1500); }
+
+// ---------------------------------------------------------------- dev fingerprint and links between devs
+async function runDevLinks(mint, run) {
+  if (!hasHelius()) return;
+  const st = step('Empreinte du dev et recherche des autres tokens du même dev');
+  try {
+    S.dl = await api('devlinks', { mint }); alive(run);
+    const n = (S.dl.matches || []).filter((m) => m.score >= 60).length;
+    st.done(S.dl.fp ? `${n ? `${n} token${n > 1 ? 's' : ''} du même dev probable` : 'aucun autre token avec les mêmes traces'} parmi ${S.dl.indexSize} tokens déjà analysés` : (S.dl.reason || 'empreinte indisponible'));
+  } catch (e) { if (e instanceof Cancelled) throw e; S.dl = { error: e.message }; st.fail(e); }
+  render();
+}
+async function runCompare(a, b, run) {
+  S.mode = 'compare'; S.cmpQ = [a, b];
+  const st = step('Empreinte des deux devs et comparaison');
+  try { S.cmp = await api('compare', { a, b }); alive(run); st.done(S.cmp.error ? S.cmp.error : `Même dev : ${S.cmp.level.toLowerCase()} (${S.cmp.score} %)`); }
+  catch (e) { if (e instanceof Cancelled) throw e; S.cmp = { error: e.message }; st.fail(e); }
+}
 
 async function runToken(mint, run) {
   S.mode = 'token'; S.target = mint; role(mint, 'Token analysé');
@@ -412,6 +432,7 @@ async function runToken(mint, run) {
     await analyzeWallet(creator, { tx: S.depth.creatorTx, origin: S.depth.walletOrigin, run, label: `${who} ${short(creator)}` });
     const ma = S.token.mintAuthority;
     if (ma && ma !== creator && S.det && W(ma)) role(ma, 'Mint authority actuelle');
+    if (S.creation && S.creation.status === 'found') await runDevLinks(mint, run);
   }
   await cascade(creator, run);
   await holdersFunding(run);
@@ -851,12 +872,63 @@ function chainText() {
   return '';
 }
 
+// ---------------------------------------------------------------- dev fingerprint: rendering
+const FRAC = { '0.25': '¼', '0.5': '½', '0.75': '¾', '1': '1' };
+const patText = (p) => p.split('|').map((x) => FRAC[x] || x.replace('.', ',')).join(' · ');
+const actText = (a) => (a && a.perDay != null ? ` <span class="muted">(≈ ${fmt(Math.round(a.perDay))} tx/jour${a.perDay > 100 ? ' : très active, sans doute un service' : ''})</span>` : '');
+function fpLines(fp) {
+  const L = [];
+  if (fp.hopCount >= 2) L.push(`Avant le lancement, l'argent passe par <b>${fp.hopCount} wallets jetables</b>${fp.hopSeconds != null ? ` en ${fp.hopSeconds < 120 ? `${fp.hopSeconds} s` : `${Math.round(fp.hopSeconds / 60)} min`}` : ''}${fp.pattern ? ` · schéma des montants ${patText(fp.pattern)}` : ''}.`);
+  else if (fp.hops && fp.hops.length) L.push(`Pas de chaîne de camouflage : le dev a été financé directement par ${addr(fp.hops[0].funder)}.`);
+  const s = fp.source;
+  if (fp.stop === 'source' && s) L.push(`Source des fonds en haut de la chaîne : ${addr(s.addr)}${actText(s.activity)} · ${sigLink(s.sig, 4)}`);
+  else if (fp.stop === 'label' && s) L.push(`Les fonds viennent de <b>${esc(s.label)}</b> : ${s.kind === 'exchange' ? 'un exchange, la piste on-chain s\'arrête là' : 'adresse connue'}.`);
+  else if (fp.stop === 'limit') L.push('Chaîne de camouflage plus longue que 14 wallets : remontée arrêtée.');
+  else if (fp.stop === 'none') L.push('Haut de la chaîne atteint : aucun financement plus ancien.');
+  for (const x of fp.cashout || []) L.push(`Après le lancement : <b>${fmt(x.amount)} SOL</b> envoyés à ${x.label ? `<b>${esc(x.label)}</b> ` : ''}${addr(x.to)}${actText(x.activity)} · ${sigLink(x.sig, 4)}`);
+  if (!(fp.cashout || []).length) L.push('Après le lancement : aucun envoi de 0,5 SOL ou plus vers un wallet dans l\'historique lu.');
+  return L;
+}
+function sigList(sigs) { return (sigs || []).filter(Boolean).slice(0, 2).map((x) => sigLink(x, 4)).join(' '); }
+function devBox() {
+  const dl = S.dl;
+  if (S.mode !== 'token' || !dl) return '';
+  if (dl.error || !dl.fp) return `<section class="box"><h3>Empreinte du dev</h3><p class="muted">${esc(dl.error || dl.reason || 'Indisponible.')}</p></section>`;
+  const M = (dl.matches || []).filter((m) => m.score >= 40);
+  return `<section class="box dev-fp"><h3>Empreinte du dev <span class="muted">comparée à ${fmt(dl.indexSize)} token${dl.indexSize > 1 ? 's' : ''} déjà analysé${dl.indexSize > 1 ? 's' : ''}</span></h3>
+  <ul class="fp">${fpLines(dl.fp).map((l) => `<li>${l}</li>`).join('')}</ul>
+  <h4>Autres tokens du même dev probable</h4>
+  ${M.length ? `<div class="tbl-wrap in"><table class="tbl"><thead><tr><th>Token</th><th>Même dev</th><th>Traces communes</th><th>Créé le</th><th></th></tr></thead><tbody>${M.map((m) => { const c = m.score >= 80 ? 'l4' : m.score >= 60 ? 'l3' : 'l2'; return `<tr><td><b>${esc(nm(m.name || 'Nom inconnu'))}</b> <span class="muted">${esc(nm(m.symbol || '', 10))}</span><div>${addr(m.mint, { inv: false })}</div><div class="muted small">dev ${short(m.dev)}</div></td>
+    <td><span class="lk ${c}"><b>${m.score} %</b><i><u style="width:${m.score}%"></u></i><em>${esc(m.level)}</em></span></td>
+    <td class="why"><ol>${m.signals.map((x) => `<li>${esc(x.text)} ${sigList(x.sigs)}</li>`).join('')}</ol></td><td>${fDate(m.created)}</td><td><button class="btn ghost sm" data-inv="${m.mint}">Investiguer</button></td></tr>`; }).join('')}</tbody></table></div>`
+    : `<p class="muted small">Aucun autre token avec ces traces dans la base. Elle s'agrandit à chaque token analysé sur MemeForensic.</p>`}
+  <form class="cmp-f" id="cmpForm"><label class="small" for="cmpQ">Comparer avec un autre token</label><div><input id="cmpQ" class="inp" placeholder="CA d'un autre token" spellcheck="false" autocomplete="off"><button class="btn secondary sm" type="submit">Comparer</button></div></form>
+  <p class="muted small">Un dev qui change de wallet garde souvent la même méthode : même chaîne de wallets jetables, même source de fonds, même destination après le lancement. Ces traces communes sont des indices, chacune avec sa transaction ; elles ne prouvent pas à elles seules qu'il s'agit de la même personne.</p></section>`;
+}
+function compareView() {
+  const c = S.cmp;
+  if (!c) return empty('Comparaison en cours : lecture des deux devs…');
+  if (c.error && !(c.a && c.b)) return `<div class="alert err"><b>Comparaison impossible</b><p>${esc(c.error)}</p></div>`;
+  const cls = c.score >= 80 ? 'high' : c.score >= 60 ? 'mid' : 'low';
+  const side = (fp, tag) => `<section class="box"><h3>Token ${tag} · ${esc(nm(fp.name || 'Nom inconnu', 24))} <span class="muted">${esc(nm(fp.symbol || '', 10))}</span></h3>
+    <p class="small">${addr(fp.mint, { inv: false })} · créé le ${fDT(fp.created)} par ${addr(fp.dev)}</p>
+    <ul class="fp">${fpLines(fp).map((l) => `<li>${l}</li>`).join('')}</ul>
+    <button class="btn ghost sm" data-inv="${fp.mint}">Enquête complète</button></section>`;
+  return `<section class="box brief"><h3>Même dev ?</h3>
+    <p class="verdict ${cls}">${c.signals.length ? `${esc(c.level)} : ${c.score} %` : 'Aucune trace commune trouvée'}</p>
+    ${c.signals.length ? `<ul>${c.signals.map((x) => `<li>${esc(x.text)} ${sigList(x.sigs)}</li>`).join('')}</ul>` : '<p class="muted">Pas de transfert direct, pas de wallet commun, pas de source ni de destination commune, pas le même schéma de camouflage.</p>'}
+    <p class="muted small">Score : chaque trace a un poids fixe (transfert direct 97 %, wallet jetable commun 95 %, même source 80 %, même destination 70 %, même schéma 50 % ; moins pour une adresse très active ou un exchange), combinés entre eux. C'est une estimation, pas une preuve.</p></section>
+  <div class="two">${side(c.a, 'A')}${side(c.b, 'B')}</div>`;
+}
+
 // ---------------------------------------------------------------- overview: the whole investigation in a few sentences
 function brief() {
   const m = mainWallet();
   if (!m || !S.finished && !S.W.get(m)) return '';
   const L = [], w = S.W.get(m), b = birthOf(m), f = w && w.origin && w.origin.funder;
   if (S.mode === 'token' && S.creation && S.creation.time) L.push(`<b>${esc(nm((S.token && S.token.name) || 'Ce token', 30))}</b> a été créé le ${fDT(S.creation.time)} par ${addr(m)}${b && b.exact ? `, un wallet qui existe depuis le ${fDate(b.time)}` : ''}.`);
+  { const same = S.dl && (S.dl.matches || []).filter((m) => m.score >= 60);
+    if (same && same.length) L.push(`<b>Même dev probable</b> que ${same.slice(0, 3).map((m) => `<b>${esc(nm(m.name || short(m.mint), 20))}</b> (${m.score} %)`).join(', ')}${same.length > 3 ? ` et ${same.length - 3} autre${same.length > 4 ? 's' : ''}` : ''} : mêmes traces de lancement, voir « Empreinte du dev ».`); }
   if (f) L.push(`${S.mode === 'token' ? 'Le créateur' : 'Ce wallet'} a reçu ses premiers fonds de ${addr(f.funder)} : ${fundAmt(f)} le ${fDate(f.time)}.`);
   if (chainText()) L.push(chainText());
   { const la = launch(); if (la && la.linked.length) L.push(`<b>${la.linked.length} des ${la.others.length} premiers acheteurs</b> ${la.linked.length > 1 ? 'ont été financés' : 'a été financé'} par le créateur ou ses wallets${la.linkedShare > 0 ? ` (<b>${pct1(la.linkedShare)}</b> de la supply achetée au lancement)` : ''}.`); }
@@ -1132,6 +1204,9 @@ function risks() {
   { const la = lookalikes();
     if (la.length === 1) R.push({ lvl: 'mid', text: `${la[0].fake.slice(0, 6)}…${la[0].fake.slice(-6)} imite ${la[0].real.slice(0, 6)}…${la[0].real.slice(-6)} (mêmes premiers caractères et même fin) et n'a envoyé que de la poussière : probable empoisonnement d'adresse. Ne copiez jamais une adresse depuis l'historique.` });
     else if (la.length > 1) R.push({ lvl: 'mid', text: `${la.length} adresses imitent de vraies contreparties (mêmes premiers caractères et même fin) et n'envoient que de la poussière : probable empoisonnement d'adresse. Ne copiez jamais une adresse depuis l'historique. Détail dans l'onglet Evidence.` }); }
+  { const same = S.dl && (S.dl.matches || []).filter((m) => m.score >= 60);
+    if (same && same.length) R.push({ lvl: 'high', text: `${same.length} autre${same.length > 1 ? 's' : ''} token${same.length > 1 ? 's' : ''} déjà analysé${same.length > 1 ? 's' : ''} ${same.length > 1 ? 'portent' : 'porte'} les mêmes traces de lancement que ce dev (même source, même destination ou même chaîne de camouflage).` });
+    if (S.dl && S.dl.fp && S.dl.fp.hopCount >= 3) R.push({ lvl: 'mid', text: `Le dev a été financé à travers ${S.dl.fp.hopCount} wallets jetables juste avant le lancement : une façon de cacher d'où vient l'argent.` }); }
   { const la = launch();
     if (la && la.linked.length) R.push({ lvl: la.linked.length >= 2 ? 'high' : 'mid', text: `${la.linked.length} des ${la.others.length} premiers acheteurs ${la.linked.length > 1 ? 'ont été financés' : 'a été financé'} par le créateur ou ses wallets${la.linkedShare > 0 ? ` (${pct1(la.linkedShare)} de la supply achetée au lancement)` : ''}.` });
     if (la) for (const g of la.groups) if (g.funder !== mainWallet()) R.push({ lvl: 'mid', text: `${g.buyers.length} premiers acheteurs ont reçu leur premier financement de la même adresse (${short(g.funder)}).` });
@@ -1204,6 +1279,8 @@ function render() {
 }
 
 function renderHead() {
+  $('#tabs').hidden = S.mode === 'compare';
+  if (S.mode === 'compare') { $('#invHead').innerHTML = `<div class="ih-l"><div><h2>Comparaison de deux tokens</h2><p class="muted">${S.cmpQ.map((x) => addr(x, { inv: false })).join(' · ')}</p></div></div><div class="ih-r"><button class="btn ghost sm" data-rerun="1">Relancer</button></div>`; return; }
   const d = S.det;
   let title = esc(short(S.q, 8)), sub = '';
   if (S.token) { title = `${esc(nm(S.token.name || 'Token sans nom', 40))}${S.token.symbol ? ` <span class="muted">${esc(nm(S.token.symbol, 14))}</span>` : ''}`; sub = 'Token Solana'; }
@@ -1233,6 +1310,7 @@ function running() { return S && !S.finished; }
 
 // ---------------- Overview
 function overview() {
+  if (S.mode === 'compare') return compareView();
   const d = S.det;
   if (!d) return empty('Détection en cours…');
   if (!d.valid || !d.supported) return `<div class="alert ${d.valid ? 'warn' : 'err'}"><b>${d.valid ? 'Réseau non pris en charge' : 'Adresse invalide'}</b><p>${esc(d.message)}</p></div>`;
@@ -1263,7 +1341,7 @@ function overview() {
   const T = S.token;
   const st = window.__mfStatus;
   const lim = st && st.onlyPublic ? `<div class="alert warn lim-b"><b>Mode gratuit : historique limité</b><p>Le RPC public utilisé ne garde que les transactions depuis le ${st.historyFrom ? fDT(st.historyFrom) : 'dernier jour ou deux'}, et ne donne pas la liste des holders. Les résultats ci-dessous sont réels mais incomplets pour les adresses plus anciennes. L'administrateur du site peut lever cette limite avec une clé Helius gratuite.</p></div>` : '';
-  return `${lim}${rugBanner()}${brief()}<div class="cards">${cards.join('')}</div>
+  return `${lim}${rugBanner()}${brief()}${devBox()}<div class="cards">${cards.join('')}</div>
   <div class="two">
     <section class="box"><h3>Principaux constats</h3>${R.length ? `<ul class="risks">${R.map((r) => `<li class="r-${r.lvl}">${esc(r.text)}</li>`).join('')}</ul>` : `<p class="muted">${running() ? 'En attente des données…' : 'Aucun constat particulier dans les données analysées.'}</p>`}
       <p class="muted small">Faits tirés des transactions lues. Ce ne sont pas des accusations : un constat se vérifie avec les preuves (onglet Evidence).</p></section>
@@ -1823,6 +1901,8 @@ function onInput() {
   clearTimeout(detTimer);
   const el = $('#detect');
   if (!v) { el.innerHTML = ''; el.className = 'detect'; return; }
+  // two addresses: dev comparison
+  if (v.split(/[\s,;]+/).filter((x) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x)).length === 2) { el.className = 'detect ok'; el.innerHTML = '<span class="dot"></span><b>Deux tokens</b> · comparaison des devs'; return; }
   // instant local check, then a real lookup
   const local = /^0x[0-9a-fA-F]{40}$/.test(v) ? ['warn', 'Adresse EVM : Ethereum, Base et BNB Chain ne sont pas encore pris en charge.']
     : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v) ? ['', 'Adresse Solana · vérification…'] : /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(v) ? ['', 'Signature Solana · vérification…'] : ['err', 'Format non reconnu.'];
@@ -1842,6 +1922,13 @@ function onInput() {
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2200); }
 
 // ---------------------------------------------------------------- events
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'cmpForm' || !S) return;
+  e.preventDefault();
+  const v = ($('#cmpQ').value || '').trim();
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v)) { toast('Collez le CA d\'un autre token.'); return; }
+  const q = `${S.target} ${v}`; $('#q').value = q; investigate(q);
+});
 $('#searchForm').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#q').value.trim(); if (!v) { $('#q').focus(); toast('Collez une adresse, un CA ou une signature.'); return; } investigate(v); });
 $('#q').addEventListener('input', onInput);
 $('#clearBtn').addEventListener('click', () => { $('#q').value = ''; onInput(); $('#q').focus(); });
